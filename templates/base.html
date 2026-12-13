@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{% block title %}AutoCare Express{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+{% block head %}{% endblock %}
+</head>
+<body>
+
+<!-- NAVBAR -->
+<nav class="navbar">
+  <div class="nav-brand">
+    <a href="/"><i class="fas fa-car"></i> AutoCare Express</a>
+  </div>
+  <button class="nav-toggle" onclick="toggleNav()"><i class="fas fa-bars"></i></button>
+  <ul class="nav-links" id="navLinks">
+    <li><a href="/"><i class="fas fa-home"></i> Home</a></li>
+    <li><a href="/booking"><i class="fas fa-calendar-plus"></i> Book</a></li>
+    <li><a href="/tracking"><i class="fas fa-map-marker-alt"></i> Track</a></li>
+    <li><a href="/parts"><i class="fas fa-cogs"></i> Parts</a></li>
+    <li><a href="/cart"><i class="fas fa-shopping-cart"></i> Cart <span class="cart-badge" id="cartBadge"></span></a></li>
+    <li><a href="/orders"><i class="fas fa-box"></i> Orders</a></li>
+    <li><a href="/reviews"><i class="fas fa-star"></i> Reviews</a></li>
+    <li class="nav-auth" id="navAuth">
+      <a href="/login" class="btn-nav-login"><i class="fas fa-sign-in-alt"></i> Login</a>
+    </li>
+    <li class="nav-bell" id="navBell" style="display:none">
+      <button onclick="loadNotifications()" title="Notifications"><i class="fas fa-bell"></i><span id="notifBadge" class="notif-badge"></span></button>
+    </li>
+  </ul>
+</nav>
+
+<!-- Notification Panel -->
+<div class="notif-panel" id="notifPanel" style="display:none">
+  <div class="notif-header"><b>Notifications</b><button onclick="closeNotif()">×</button></div>
+  <div id="notifList"><p style="padding:1rem;color:#888">Loading...</p></div>
+</div>
+
+<!-- MAIN CONTENT -->
+<main class="main-content">
+{% block content %}{% endblock %}
+</main>
+
+<!-- FOOTER -->
+<footer class="footer">
+  <div class="footer-grid">
+    <div>
+      <h4><i class="fas fa-car"></i> AutoCare Express</h4>
+      <p>Your trusted car service partner. Book, track, and manage all your vehicle needs in one place.</p>
+    </div>
+    <div>
+      <h4>Quick Links</h4>
+      <ul>
+        <li><a href="/booking">Book a Service</a></li>
+        <li><a href="/tracking">Track Booking</a></li>
+        <li><a href="/parts">Spare Parts</a></li>
+        <li><a href="/reviews">Reviews</a></li>
+      </ul>
+    </div>
+    <div>
+      <h4>Contact</h4>
+      <p><i class="fas fa-phone"></i> +91-1800-000-0000</p>
+      <p><i class="fas fa-envelope"></i> support@autocare.in</p>
+      <p><i class="fas fa-map-marker-alt"></i> Hyderabad, India</p>
+    </div>
+  </div>
+  <p class="footer-copy">© 2024 AutoCare Express. All rights reserved. Prices in Indian Rupees (₹)</p>
+</footer>
+
+<!-- CHATBOT -->
+<button class="chatbot-fab" onclick="toggleChat()" title="Chat with us">
+  <i class="fas fa-comment-dots"></i>
+</button>
+<div class="chatbot-window" id="chatbotWindow" style="display:none">
+  <div class="chatbot-header">
+    <span><i class="fas fa-robot"></i> AutoBot</span>
+    <button onclick="toggleChat()">×</button>
+  </div>
+  <div class="chatbot-messages" id="chatMessages">
+    <div class="chat-msg bot-msg">👋 Hi! I'm AutoBot. Ask me about booking, tracking, services, pricing, or parts!</div>
+  </div>
+  <div class="chatbot-input">
+    <input type="text" id="chatInput" placeholder="Type your message..." onkeydown="if(event.key==='Enter')sendChat()">
+    <button onclick="sendChat()"><i class="fas fa-paper-plane"></i></button>
+  </div>
+</div>
+
+<script src="{{ url_for('static', filename='js/main.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}AutoCare Express - Home{% endblock %}
+{% block content %}
+
+<!-- HERO -->
+<section class="hero">
+  <div class="hero-content">
+    <h1>Your Car Deserves<br><span>Expert Care</span></h1>
+    <p>Book services, track your vehicle, shop spare parts — all in one place. Trusted by thousands across India.</p>
+    <div class="hero-buttons">
+      <a href="/booking" class="btn btn-primary btn-lg"><i class="fas fa-calendar-plus"></i> Book a Service</a>
+      <a href="/tracking" class="btn btn-outline btn-lg"><i class="fas fa-map-marker-alt"></i> Track Booking</a>
+    </div>
+  </div>
+  <div class="hero-image">
+    <div class="hero-icon-bg"><i class="fas fa-car-side"></i></div>
+  </div>
+</section>
+
+<!-- STATS -->
+<section class="stats-bar">
+  <div class="stat"><i class="fas fa-users"></i><span class="stat-num">10,000+</span><span>Happy Customers</span></div>
+  <div class="stat"><i class="fas fa-tools"></i><span class="stat-num">50+</span><span>Services</span></div>
+  <div class="stat"><i class="fas fa-star"></i><span class="stat-num">4.8★</span><span>Avg Rating</span></div>
+  <div class="stat"><i class="fas fa-map-marker-alt"></i><span class="stat-num">25+</span><span>Locations</span></div>
+</section>
+
+<!-- SERVICES -->
+<section class="section">
+  <h2 class="section-title">Our Services</h2>
+  <div class="services-grid" id="servicesGrid">
+    <div class="loading-spinner"><i class="fas fa-spinner fa-spin"></i> Loading services...</div>
+  </div>
+</section>
+
+<!-- HOW IT WORKS -->
+<section class="section bg-light">
+  <h2 class="section-title">How It Works</h2>
+  <div class="steps-grid">
+    <div class="step"><div class="step-icon"><i class="fas fa-calendar-plus"></i></div><h3>1. Book Online</h3><p>Choose your service, date, and vehicle details in under 2 minutes.</p></div>
+    <div class="step"><div class="step-icon"><i class="fas fa-car"></i></div><h3>2. Drop Your Car</h3><p>Visit our nearest service center at your scheduled time.</p></div>
+    <div class="step"><div class="step-icon"><i class="fas fa-map-marker-alt"></i></div><h3>3. Track in Real-time</h3><p>Get live status updates at every stage of service.</p></div>
+    <div class="step"><div class="step-icon"><i class="fas fa-check-circle"></i></div><h3>4. Collect & Pay</h3><p>Collect your car and pay securely via Card or UPI.</p></div>
+  </div>
+</section>
+
+<!-- PARTS PROMO -->
+<section class="section">
+  <div class="promo-banner">
+    <div>
+      <h2>Genuine Spare Parts</h2>
+      <p>Browse our marketplace for OEM-quality parts at competitive prices. Fast delivery across India.</p>
+      <a href="/parts" class="btn btn-primary"><i class="fas fa-cogs"></i> Shop Parts</a>
+    </div>
+    <div class="promo-icon"><i class="fas fa-cogs"></i></div>
+  </div>
+</section>
+
+<!-- REVIEWS PREVIEW -->
+<section class="section bg-light">
+  <h2 class="section-title">What Customers Say</h2>
+  <div class="reviews-preview" id="reviewsPreview">
+    <div class="loading-spinner"><i class="fas fa-spinner fa-spin"></i></div>
+  </div>
+  <div style="text-align:center;margin-top:1.5rem">
+    <a href="/reviews" class="btn btn-outline">See All Reviews</a>
+  </div>
+</section>
+
+{% endblock %}
+{% block scripts %}
+<script>
+  // Load services
+  fetch('/api/services').then(r=>r.json()).then(res=>{
+    const grid = document.getElementById('servicesGrid');
+    if(!res.data || !res.data.length){ grid.innerHTML='<p>No services found</p>'; return; }
+    grid.innerHTML = res.data.slice(0,8).map(s=>`
+      <div class="service-card">
+        <div class="service-icon"><i class="fas fa-wrench"></i></div>
+        <h3>${s.name}</h3>
+        <p>${s.description||''}</p>
+        <div class="service-meta">
+          <span class="price">₹${s.price.toLocaleString('en-IN')}</span>
+          <span class="duration"><i class="fas fa-clock"></i> ${s.duration_mins} mins</span>
+        </div>
+        <a href="/booking" class="btn btn-primary btn-sm">Book Now</a>
+      </div>
+    `).join('');
+  });
+
+  // Load preview reviews
+  fetch('/api/reviews').then(r=>r.json()).then(res=>{
+    const el = document.getElementById('reviewsPreview');
+    if(!res.data||!res.data.length){ el.innerHTML='<p style="text-align:center;color:#888">No reviews yet.</p>'; return; }
+    el.innerHTML = res.data.slice(0,3).map(r=>`
+      <div class="review-card">
+        <div class="review-stars">${'★'.repeat(r.rating)}${'☆'.repeat(5-r.rating)}</div>
+        <p>"${r.comment||'Great service!'}"</p>
+        <span class="review-user">— ${r.user_name}</span>
+      </div>
+    `).join('');
+  });
+</script>
+{% endblock %}

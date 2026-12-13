@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}My Orders - AutoCare Express{% endblock %}
+{% block content %}
+<div class="page-header"><h1><i class="fas fa-box"></i> My Orders</h1><p>Track and manage your spare parts orders</p></div>
+<div class="container">
+  <div id="alertBox"></div>
+  <div id="ordersContainer">
+    <div class="loading-spinner"><i class="fas fa-spinner fa-spin"></i> Loading orders...</div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+async function loadOrders(){
+  const res=await fetchJSON('/api/orders/my');
+  const el=document.getElementById('ordersContainer');
+  if(!res.success){ el.innerHTML='<p class="no-results">Please <a href="/login">login</a> to view orders.</p>'; return; }
+  if(!res.data||!res.data.length){ el.innerHTML='<div class="empty-cart"><i class="fas fa-box-open"></i><p>No orders yet</p><a href="/parts" class="btn btn-primary">Shop Parts</a></div>'; return; }
+  el.innerHTML=res.data.map(o=>`
+    <div class="order-card">
+      <div class="order-header">
+        <div>
+          <span class="order-id">Order #${o.id}</span>
+          <span class="status-badge status-${o.order_status.toLowerCase()}">${o.order_status}</span>
+          <span class="status-badge ${o.payment_status==='Paid'?'status-completed':'status-pending'}">${o.payment_status}</span>
+        </div>
+        <div class="order-meta">
+          <span><i class="fas fa-calendar"></i> ${o.created_at.split(' ')[0]}</span>
+          <span><i class="fas fa-credit-card"></i> ${o.payment_method.toUpperCase()}</span>
+          <span class="price">₹${o.total_amount.toLocaleString('en-IN')}</span>
+        </div>
+      </div>
+      <div class="order-items">
+        ${o.items.map(i=>`<div class="order-item"><span>${i.name}</span><span>x${i.quantity}</span><span>₹${(i.unit_price*i.quantity).toLocaleString('en-IN')}</span></div>`).join('')}
+      </div>
+      <div class="order-footer">
+        <span class="txn-id"><i class="fas fa-receipt"></i> TXN: ${o.transaction_id||'N/A'}</span>
+        <a href="/api/orders/${o.id}/invoice" class="btn btn-outline btn-sm" target="_blank"><i class="fas fa-file-pdf"></i> Download Invoice</a>
+      </div>
+    </div>
+  `).join('');
+}
+document.addEventListener('DOMContentLoaded',()=>{ checkAuthRedirect(); loadOrders(); });
+</script>
+{% endblock %}

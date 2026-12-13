@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Verify OTP - AutoCare Express{% endblock %}
+{% block content %}
+<div class="auth-container">
+  <div class="auth-card">
+    <h2><i class="fas fa-shield-alt"></i> Verify OTP</h2>
+    <p style="color:#666;margin-bottom:1.5rem">Enter the 6-digit OTP sent to your email.</p>
+    <div id="alertBox"></div>
+    <form onsubmit="doVerify(event)">
+      <div class="form-group">
+        <label>Email</label>
+        <input type="email" id="email" placeholder="your@email.com" required>
+      </div>
+      <div class="form-group">
+        <label>OTP Code</label>
+        <input type="text" id="otp" placeholder="6-digit OTP" maxlength="6" style="letter-spacing:4px;font-size:1.4rem;text-align:center" required>
+      </div>
+      <button type="submit" class="btn btn-primary btn-full" id="otpBtn">
+        <i class="fas fa-check-circle"></i> Verify OTP
+      </button>
+    </form>
+    <p class="auth-link"><a href="/register">← Back to Register</a></p>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded',()=>{
+  const e=sessionStorage.getItem('pendingEmail');
+  if(e) document.getElementById('email').value=e;
+});
+async function doVerify(ev){
+  ev.preventDefault();
+  const btn=document.getElementById('otpBtn'); btn.disabled=true; btn.innerHTML='<i class="fas fa-spinner fa-spin"></i> Verifying...';
+  const res=await api('/api/verify-otp',{email:val('email'),otp:val('otp')});
+  btn.disabled=false; btn.innerHTML='<i class="fas fa-check-circle"></i> Verify OTP';
+  showAlert(res.message,res.success?'success':'error');
+  if(res.success){ sessionStorage.removeItem('pendingEmail'); setTimeout(()=>location.href='/login',1500); }
+}
+</script>
+{% endblock %}

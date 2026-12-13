@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Spare Parts - AutoCare Express{% endblock %}
+{% block content %}
+<div class="page-header"><h1><i class="fas fa-cogs"></i> Spare Parts Marketplace</h1><p>Genuine quality parts at competitive prices</p></div>
+<div class="container">
+  <div class="parts-controls">
+    <div class="search-bar">
+      <i class="fas fa-search"></i>
+      <input type="text" id="partSearch" placeholder="Search parts..." oninput="debounceSearch()">
+    </div>
+    <select id="partCat" onchange="loadParts(1)">
+      <option value="">All Categories</option>
+      <option value="oil">Oil & Fluids</option>
+      <option value="filter">Filters</option>
+      <option value="brakes">Brakes</option>
+      <option value="tyres">Tyres</option>
+      <option value="electrical">Electrical</option>
+      <option value="ignition">Ignition</option>
+      <option value="cooling">Cooling</option>
+      <option value="exterior">Exterior</option>
+    </select>
+  </div>
+  <div id="alertBox"></div>
+  <div class="parts-grid" id="partsGrid">
+    <div class="loading-spinner"><i class="fas fa-spinner fa-spin"></i> Loading parts...</div>
+  </div>
+  <div class="pagination" id="pagination"></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+let currentPage=1, searchTimer=null;
+
+function debounceSearch(){ clearTimeout(searchTimer); searchTimer=setTimeout(()=>loadParts(1),400); }
+
+async function loadParts(page=1){
+  currentPage=page;
+  const search=val('partSearch'), cat=val('partCat');
+  const res=await fetchJSON(`/api/parts?page=${page}&per_page=6&search=${encodeURIComponent(search)}&category=${cat}`);
+  const grid=document.getElementById('partsGrid');
+  if(!res.data||!res.data.length){ grid.innerHTML='<p class="no-results"><i class="fas fa-box-open"></i> No parts found.</p>'; buildPagination(0,page,6); return; }
+  grid.innerHTML=res.data.map(p=>`
+    <div class="part-card">
+      <div class="part-img">${p.image_path?`<img src="/${p.image_path}" alt="${p.name}">`: '<i class="fas fa-cog"></i>'}</div>
+      <div class="part-body">
+        <span class="part-cat">${p.category}</span>
+        <h3>${p.name}</h3>
+        <p>${p.description||''}</p>
+        <div class="part-footer">
+          <span class="price">₹${p.price.toLocaleString('en-IN')}</span>
+          <span class="stock ${p.stock>0?'in-stock':'out-stock'}">${p.stock>0?`${p.stock} in stock`:'Out of stock'}</span>
+        </div>
+        <button class="btn btn-primary btn-sm btn-full" onclick="addToCart(${p.id},'${p.name}')" ${p.stock<1?'disabled':''}>
+          <i class="fas fa-cart-plus"></i> Add to Cart
+        </button>
+      </div>
+    </div>
+  `).join('');
+  buildPagination(res.total,page,res.per_page);
+}
+
+function buildPagination(total,page,per){
+  const pages=Math.ceil(total/per);
+  const el=document.getElementById('pagination');
+  if(pages<=1){ el.innerHTML=''; return; }
+  let html='';
+  for(let i=1;i<=pages;i++) html+=`<button class="page-btn ${i===page?'active':''}" onclick="loadParts(${i})">${i}</button>`;
+  el.innerHTML=html;
+}
+
+async function addToCart(partId,name){
+  const res=await api('/api/cart',{part_id:partId,quantity:1});
+  showAlert(res.message,res.success?'success':'error');
+  if(res.success) updateCartBadge();
+}
+
+document.addEventListener('DOMContentLoaded',()=>loadParts(1));
+</script>
+{% endblock %}

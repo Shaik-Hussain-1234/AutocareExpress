@@ -1,0 +1,272 @@
+{% extends "base.html" %}
+{% block title %}Admin Dashboard - AutoCare Express{% endblock %}
+{% block content %}
+<div class="page-header"><h1><i class="fas fa-tachometer-alt"></i> Admin Dashboard</h1></div>
+<div class="container" id="adminRoot">
+  <div id="adminAuthCheck" class="loading-spinner"><i class="fas fa-spinner fa-spin"></i> Checking access...</div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+let adminData={};
+
+document.addEventListener('DOMContentLoaded',async()=>{
+  const me=await fetchJSON('/api/me');
+  if(!me.success||me.data.role!=='admin'){
+    document.getElementById('adminRoot').innerHTML='<div class="auth-required"><i class="fas fa-lock"></i><h2>Admin Access Required</h2><a href="/login" class="btn btn-primary">Login</a></div>';
+    return;
+  }
+  document.getElementById('adminRoot').innerHTML=`
+    <div class="admin-layout">
+      <nav class="admin-nav">
+        <button class="admin-tab active" onclick="showTab('analytics',this)"><i class="fas fa-chart-bar"></i> Analytics</button>
+        <button class="admin-tab" onclick="showTab('bookings',this)"><i class="fas fa-calendar"></i> Bookings</button>
+        <button class="admin-tab" onclick="showTab('parts',this)"><i class="fas fa-cogs"></i> Parts</button>
+        <button class="admin-tab" onclick="showTab('orders',this)"><i class="fas fa-box"></i> Orders</button>
+        <button class="admin-tab" onclick="showTab('users',this)"><i class="fas fa-users"></i> Users</button>
+        <button class="admin-tab" onclick="showTab('reviews',this)"><i class="fas fa-star"></i> Reviews</button>
+      </nav>
+      <div class="admin-content">
+        <div id="alertBox"></div>
+        <div id="tabAnalytics"></div>
+        <div id="tabBookings" style="display:none"></div>
+        <div id="tabParts" style="display:none"></div>
+        <div id="tabOrders" style="display:none"></div>
+        <div id="tabUsers" style="display:none"></div>
+        <div id="tabReviews" style="display:none"></div>
+      </div>
+    </div>`;
+  loadAnalytics();
+});
+
+function showTab(name, btn){
+  document.querySelectorAll('.admin-tab').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  ['analytics','bookings','parts','orders','users','reviews'].forEach(t=>{ document.getElementById(`tab${capitalize(t)}`).style.display='none'; });
+  document.getElementById(`tab${capitalize(name)}`).style.display='block';
+  const loaders={analytics:loadAnalytics,bookings:()=>loadAdminBookings(1),parts:loadAdminParts,orders:loadAdminOrders,users:loadAdminUsers,reviews:loadAdminReviews};
+  loaders[name]();
+}
+function capitalize(s){ return s[0].toUpperCase()+s.slice(1); }
+
+// ── Analytics ──
+async function loadAnalytics(){
+  const el=document.getElementById('tabAnalytics');
+  el.innerHTML='<div class="loading-spinner"><i class="fas fa-spinner fa-spin"></i></div>';
+  const res=await fetchJSON('/api/admin/analytics');
+  if(!res.success){ el.innerHTML='<p>Failed to load analytics</p>'; return; }
+  const d=res.data;
+  el.innerHTML=`
+    <div class="stats-cards">
+      <div class="stat-card blue"><i class="fas fa-calendar"></i><div><h3>${d.total_bookings}</h3><p>Total Bookings</p></div></div>
+      <div class="stat-card green"><i class="fas fa-rupee-sign"></i><div><h3>₹${(d.total_revenue||0).toLocaleString('en-IN')}</h3><p>Total Revenue</p></div></div>
+      <div class="stat-card orange"><i class="fas fa-users"></i><div><h3>${d.total_users}</h3><p>Registered Users</p></div></div>
+      <div class="stat-card purple"><i class="fas fa-box"></i><div><h3>${d.total_orders}</h3><p>Total Orders</p></div></div>
+      <div class="stat-card yellow"><i class="fas fa-star"></i><div><h3>${d.avg_rating}★</h3><p>Avg Rating</p></div></div>
+    </div>
+    <div class="analytics-grid">
+      <div class="chart-card"><h4>Booking Status Distribution</h4>
+        <div class="bar-chart">${d.status_distribution.map(s=>`
+          <div class="bar-item">
+            <span class="bar-label">${s.status}</span>
+            <div class="bar-track"><div class="bar-fill status-${s.status.toLowerCase().replace(/ /g,'-')}" style="width:${Math.min(s.count*10,100)}%">${s.count}</div></div>
+          </div>`).join('')}</div>
+      </div>
+      <div class="chart-card"><h4>Popular Services</h4>
+        <div class="bar-chart">${d.popular_services.map((s,i)=>`
+          <div class="bar-item">
+            <span class="bar-label">${s.name}</span>
+            <div class="bar-track"><div class="bar-fill" style="width:${Math.min(s.count*15,100)}%;background:hsl(${i*40},70%,55%)">${s.count}</div></div>
+          </div>`).join('')}</div>
+      </div>
+      <div class="chart-card"><h4>Daily Bookings (Last 7 Days)</h4>
+        <div class="line-chart">
+          ${d.daily_bookings.reverse().map(r=>`<div class="line-item"><span>${r.day}</span><div class="line-bar" style="height:${Math.min(r.bookings*20,120)}px">${r.bookings}</div></div>`).join('')}
+        </div>
+      </div>
+      <div class="chart-card"><h4>Daily Revenue (Last 7 Days)</h4>
+        <div class="line-chart">
+          ${d.daily_revenue.reverse().map(r=>`<div class="line-item"><span>${r.day}</span><div class="line-bar rev-bar" style="height:${Math.min((r.revenue||0)/100,120)}px">₹${Math.round((r.revenue||0)/1000)}k</div></div>`).join('')}
+        </div>
+      </div>
+    </div>`;
+}
+
+// ── Bookings ──
+let bSearch='';
+async function loadAdminBookings(page=1){
+  const el=document.getElementById('tabBookings');
+  if(!el.innerHTML.includes('admin-table-header')){
+    el.innerHTML=`
+      <div class="admin-table-header">
+        <input type="text" id="bookSearch" placeholder="Search by code, name, email..." oninput="bSearch=this.value;loadAdminBookings(1)" style="width:280px">
+        <a href="/api/admin/export/bookings" class="btn btn-outline btn-sm"><i class="fas fa-download"></i> Export CSV</a>
+      </div>
+      <div id="bookingsTable"></div>`;
+  }
+  const res=await fetchJSON(`/api/admin/bookings?page=${page}&search=${encodeURIComponent(bSearch)}`);
+  const tbl=document.getElementById('bookingsTable');
+  if(!res.data||!res.data.length){ tbl.innerHTML='<p class="no-results">No bookings found</p>'; return; }
+  tbl.innerHTML=`<table class="admin-table">
+    <thead><tr><th>Code</th><th>Customer</th><th>Service</th><th>Vehicle</th><th>Status</th><th>Date</th><th>Action</th></tr></thead>
+    <tbody>${res.data.map(b=>`<tr>
+      <td><a href="/tracking?code=${b.tracking_code}" target="_blank">${b.tracking_code}</a></td>
+      <td>${b.user_name}<br><small>${b.email}</small></td>
+      <td>${b.service_name}</td>
+      <td>${b.vehicle_number||'N/A'}</td>
+      <td><span class="status-badge status-${b.status.toLowerCase().replace(/ /g,'-')}">${b.status}</span></td>
+      <td>${b.created_at.split(' ')[0]}</td>
+      <td>
+        <select onchange="updateBookingStatus(${b.id},this.value)" style="padding:4px 8px;border-radius:6px;border:1px solid #ccc">
+          ${['Pending','In Progress','Parts Ordered','In Repair','Completed','Cancelled'].map(s=>`<option value="${s}" ${s===b.status?'selected':''}>${s}</option>`).join('')}
+        </select>
+      </td>
+    </tr>`).join('')}</tbody></table>
+    <div class="pagination">${buildPageBtns(res.total,page,15,'loadAdminBookings')}</div>`;
+}
+
+async function updateBookingStatus(id,status){
+  const res=await api(`/api/admin/bookings/${id}/status`,{status},'PUT');
+  showAlert(res.message,res.success?'success':'error');
+}
+
+// ── Parts ──
+async function loadAdminParts(){
+  const el=document.getElementById('tabParts');
+  const res=await fetchJSON('/api/admin/parts');
+  el.innerHTML=`
+    <div class="admin-table-header">
+      <h3>Manage Parts</h3>
+      <button class="btn btn-primary btn-sm" onclick="showAddPart()"><i class="fas fa-plus"></i> Add Part</button>
+    </div>
+    <div id="partFormArea"></div>
+    <table class="admin-table">
+      <thead><tr><th>Name</th><th>Category</th><th>Price</th><th>Stock</th><th>Actions</th></tr></thead>
+      <tbody>${(res.data||[]).map(p=>`<tr>
+        <td>${p.name}</td><td>${p.category}</td>
+        <td>₹${p.price.toLocaleString('en-IN')}</td>
+        <td><span class="${p.stock>0?'stock-ok':'stock-low'}">${p.stock}</span></td>
+        <td>
+          <button class="btn btn-outline btn-xs" onclick="editPart(${JSON.stringify(p).replace(/"/g,'&quot;')})"><i class="fas fa-edit"></i></button>
+          <button class="btn btn-danger btn-xs" onclick="deletePart(${p.id})"><i class="fas fa-trash"></i></button>
+        </td>
+      </tr>`).join('')}</tbody>
+    </table>`;
+}
+
+function showAddPart(p=null){
+  const isEdit=!!p;
+  document.getElementById('partFormArea').innerHTML=`
+    <div class="inline-form">
+      <h4>${isEdit?'Edit':'Add'} Part</h4>
+      <div class="form-row">
+        <div class="form-group"><label>Name</label><input id="pName" value="${p?p.name:''}" required></div>
+        <div class="form-group"><label>Category</label><input id="pCat" value="${p?p.category:'general'}"></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label>Price (₹)</label><input type="number" id="pPrice" value="${p?p.price:0}" required></div>
+        <div class="form-group"><label>Stock</label><input type="number" id="pStock" value="${p?p.stock:0}"></div>
+      </div>
+      <div class="form-group"><label>Description</label><input id="pDesc" value="${p?p.description||'':''}"></div>
+      <div style="display:flex;gap:0.5rem">
+        <button class="btn btn-primary btn-sm" onclick="${isEdit?`saveEditPart(${p.id})`:'addPart()'}">
+          <i class="fas fa-save"></i> ${isEdit?'Update':'Add'}
+        </button>
+        <button class="btn btn-outline btn-sm" onclick="document.getElementById('partFormArea').innerHTML=''">Cancel</button>
+      </div>
+    </div>`;
+}
+function editPart(p){ showAddPart(p); }
+
+async function addPart(){
+  const res=await api('/api/admin/parts',{name:val('pName'),category:val('pCat'),price:parseFloat(val('pPrice')),stock:parseInt(val('pStock')),description:val('pDesc')});
+  showAlert(res.message,res.success?'success':'error');
+  if(res.success) loadAdminParts();
+}
+async function saveEditPart(id){
+  const res=await api(`/api/admin/parts/${id}`,{name:val('pName'),category:val('pCat'),price:parseFloat(val('pPrice')),stock:parseInt(val('pStock')),description:val('pDesc')},'PUT');
+  showAlert(res.message,res.success?'success':'error');
+  if(res.success) loadAdminParts();
+}
+async function deletePart(id){
+  if(!confirm('Delete this part?')) return;
+  const res=await fetchJSON(`/api/admin/parts/${id}`,'DELETE');
+  showAlert(res.message,res.success?'success':'error');
+  if(res.success) loadAdminParts();
+}
+
+// ── Orders ──
+async function loadAdminOrders(){
+  const el=document.getElementById('tabOrders');
+  const res=await fetchJSON('/api/admin/orders');
+  el.innerHTML=`<div class="admin-table-header"><h3>All Orders</h3><a href="/api/admin/export/orders" class="btn btn-outline btn-sm"><i class="fas fa-download"></i> Export CSV</a></div>
+    <table class="admin-table">
+      <thead><tr><th>#</th><th>Customer</th><th>Amount</th><th>Method</th><th>Payment</th><th>Status</th><th>Date</th><th>Action</th></tr></thead>
+      <tbody>${(res.data||[]).map(o=>`<tr>
+        <td>${o.id}</td>
+        <td>${o.user_name}<br><small>${o.email}</small></td>
+        <td>₹${o.total_amount.toLocaleString('en-IN')}</td>
+        <td>${o.payment_method.toUpperCase()}</td>
+        <td><span class="status-badge ${o.payment_status==='Paid'?'status-completed':'status-pending'}">${o.payment_status}</span></td>
+        <td><span class="status-badge status-${o.order_status.toLowerCase()}">${o.order_status}</span></td>
+        <td>${o.created_at.split(' ')[0]}</td>
+        <td>
+          <select onchange="updateOrderStatus(${o.id},this.value)" style="padding:4px 8px;border-radius:6px;border:1px solid #ccc">
+            ${['Pending','Processing','Shipped','Delivered','Cancelled'].map(s=>`<option value="${s}" ${s===o.order_status?'selected':''}>${s}</option>`).join('')}
+          </select>
+        </td>
+      </tr>`).join('')}</tbody>
+    </table>`;
+}
+async function updateOrderStatus(id,status){
+  const res=await api(`/api/admin/orders/${id}/status`,{order_status:status},'PUT');
+  showAlert(res.message,res.success?'success':'error');
+}
+
+// ── Users ──
+async function loadAdminUsers(){
+  const el=document.getElementById('tabUsers');
+  const res=await fetchJSON('/api/admin/users');
+  el.innerHTML=`<div class="admin-table-header"><h3>All Users</h3><a href="/api/admin/export/users" class="btn btn-outline btn-sm"><i class="fas fa-download"></i> Export CSV</a></div>
+    <table class="admin-table">
+      <thead><tr><th>#</th><th>Name</th><th>Email</th><th>Phone</th><th>Role</th><th>Verified</th><th>Joined</th></tr></thead>
+      <tbody>${(res.data||[]).map(u=>`<tr>
+        <td>${u.id}</td><td>${u.name}</td><td>${u.email}</td>
+        <td>${u.phone||'N/A'}</td>
+        <td><span class="role-badge ${u.role}">${u.role}</span></td>
+        <td>${u.is_verified?'<i class="fas fa-check-circle" style="color:green"></i>':'<i class="fas fa-times-circle" style="color:red"></i>'}</td>
+        <td>${u.created_at.split(' ')[0]}</td>
+      </tr>`).join('')}</tbody>
+    </table>`;
+}
+
+// ── Reviews ──
+async function loadAdminReviews(){
+  const el=document.getElementById('tabReviews');
+  const res=await fetchJSON('/api/admin/reviews');
+  el.innerHTML=`<div class="admin-table-header"><h3>All Reviews</h3></div>
+    <table class="admin-table">
+      <thead><tr><th>#</th><th>Customer</th><th>Rating</th><th>Comment</th><th>Date</th><th>Delete</th></tr></thead>
+      <tbody>${(res.data||[]).map(r=>`<tr>
+        <td>${r.id}</td><td>${r.user_name}</td>
+        <td class="review-stars-sm">${'★'.repeat(r.rating)}${'☆'.repeat(5-r.rating)}</td>
+        <td>${r.comment||'—'}</td>
+        <td>${r.created_at.split(' ')[0]}</td>
+        <td><button class="btn btn-danger btn-xs" onclick="deleteReview(${r.id})"><i class="fas fa-trash"></i></button></td>
+      </tr>`).join('')}</tbody>
+    </table>`;
+}
+async function deleteReview(id){
+  if(!confirm('Delete this review?')) return;
+  const res=await fetchJSON(`/api/admin/reviews/${id}`,'DELETE');
+  showAlert(res.message,res.success?'success':'error');
+  if(res.success) loadAdminReviews();
+}
+
+function buildPageBtns(total,current,perPage,fn){
+  const pages=Math.ceil(total/perPage); let html='';
+  for(let i=1;i<=pages;i++) html+=`<button class="page-btn ${i===current?'active':''}" onclick="${fn}(${i})">${i}</button>`;
+  return html;
+}
+</script>
+{% endblock %}

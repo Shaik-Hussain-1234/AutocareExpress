@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Payment - AutoCare Express{% endblock %}
+{% block content %}
+<div class="page-header"><h1><i class="fas fa-credit-card"></i> Secure Payment</h1><p>Your payment is encrypted and secure</p></div>
+<div class="container">
+  <div id="alertBox"></div>
+  <div class="payment-layout">
+    <div class="payment-form-card">
+      <h3>Payment Method</h3>
+      <div class="payment-tabs">
+        <button class="pay-tab active" onclick="setMethod('card',this)"><i class="fas fa-credit-card"></i> Card</button>
+        <button class="pay-tab" onclick="setMethod('upi',this)"><i class="fas fa-mobile-alt"></i> UPI</button>
+      </div>
+      <div id="cardForm">
+        <div class="form-group"><label>Card Number</label><input type="text" placeholder="4111 1111 1111 1111" maxlength="19" oninput="formatCard(this)"></div>
+        <div class="form-row">
+          <div class="form-group"><label>Expiry Date</label><input type="text" placeholder="MM/YY" maxlength="5"></div>
+          <div class="form-group"><label>CVV</label><input type="text" placeholder="123" maxlength="3"></div>
+        </div>
+        <div class="form-group"><label>Cardholder Name</label><input type="text" placeholder="Name on card"></div>
+      </div>
+      <div id="upiForm" style="display:none">
+        <div class="form-group"><label>UPI ID</label><input type="text" id="upiId" placeholder="yourname@upi"></div>
+        <div class="upi-icons"><span>GPay</span><span>PhonePe</span><span>Paytm</span><span>BHIM</span></div>
+      </div>
+      <div class="secure-note"><i class="fas fa-lock"></i> 256-bit SSL encrypted | PCI DSS Compliant</div>
+      <button class="btn btn-primary btn-full" onclick="processPayment()" id="payBtn">
+        <i class="fas fa-lock"></i> Pay Now
+      </button>
+    </div>
+    <div class="payment-summary" id="paymentSummary">
+      <h3>Order Summary</h3>
+      <div class="loading-spinner"><i class="fas fa-spinner fa-spin"></i></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+let payMethod='card';
+function setMethod(m,btn){
+  payMethod=m;
+  document.querySelectorAll('.pay-tab').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('cardForm').style.display=m==='card'?'block':'none';
+  document.getElementById('upiForm').style.display=m==='upi'?'block':'none';
+}
+function formatCard(inp){ inp.value=inp.value.replace(/\D/g,'').replace(/(.{4})/g,'$1 ').trim(); }
+
+async function loadSummary(){
+  const res=await fetchJSON('/api/cart');
+  const el=document.getElementById('paymentSummary');
+  if(!res.success||!res.data||!res.data.length){ el.innerHTML='<p>Cart is empty. <a href="/parts">Shop parts</a></p>'; return; }
+  const tax=res.total*0.18;
+  el.innerHTML=`<h3>Order Summary</h3>
+    ${res.data.map(i=>`<div class="summary-item"><span>${i.name} x${i.quantity}</span><span>₹${(i.price*i.quantity).toLocaleString('en-IN')}</span></div>`).join('')}
+    <hr>
+    <div class="summary-row"><span>Subtotal</span><span>₹${res.total.toLocaleString('en-IN')}</span></div>
+    <div class="summary-row"><span>GST (18%)</span><span>₹${tax.toLocaleString('en-IN',{maximumFractionDigits:0})}</span></div>
+    <div class="summary-row total"><span>Total</span><span>₹${(res.total+tax).toLocaleString('en-IN',{maximumFractionDigits:0})}</span></div>`;
+}
+
+async function processPayment(){
+  const btn=document.getElementById('payBtn'); btn.disabled=true; btn.innerHTML='<i class="fas fa-spinner fa-spin"></i> Processing...';
+  await new Promise(r=>setTimeout(r,2000)); // Simulate processing
+  const res=await api('/api/orders',{payment_method:payMethod});
+  btn.disabled=false; btn.innerHTML='<i class="fas fa-lock"></i> Pay Now';
+  if(res.success){
+    showAlert(`Payment successful! Order #${res.data.order_id} | Transaction: ${res.data.transaction_id}`,'success');
+    setTimeout(()=>location.href='/orders',2500);
+  } else { showAlert(res.message||'Payment failed','error'); }
+}
+
+document.addEventListener('DOMContentLoaded',()=>{ checkAuthRedirect(); loadSummary(); });
+</script>
+{% endblock %}

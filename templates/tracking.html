@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Track Booking - AutoCare Express{% endblock %}
+{% block content %}
+<div class="page-header"><h1><i class="fas fa-map-marker-alt"></i> Track Your Booking</h1><p>Get real-time updates on your vehicle service</p></div>
+<div class="container">
+  <div class="track-search">
+    <input type="text" id="trackCode" placeholder="Enter tracking code (e.g. ACXXXXXXXX)" style="text-transform:uppercase">
+    <button class="btn btn-primary" onclick="doTrack()"><i class="fas fa-search"></i> Track</button>
+  </div>
+  <div id="alertBox"></div>
+  <div id="trackResult" style="display:none"></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const STATUS_ORDER=["Pending","In Progress","Parts Ordered","In Repair","Completed"];
+
+async function doTrack(){
+  const code=document.getElementById('trackCode').value.trim().toUpperCase();
+  if(!code){ showAlert('Please enter a tracking code','error'); return; }
+  const res=await fetchJSON(`/api/bookings/track/${code}`);
+  const el=document.getElementById('trackResult');
+  if(!res.success){ showAlert(res.message||'Not found','error'); el.style.display='none'; return; }
+  const b=res.data;
+  const statusIdx=STATUS_ORDER.indexOf(b.status);
+  el.style.display='block';
+  el.innerHTML=`
+  <div class="track-card">
+    <div class="track-header">
+      <div><h3>${b.tracking_code}</h3><span class="status-badge status-${b.status.toLowerCase().replace(/ /g,'-')}">${b.status}</span></div>
+      <div class="track-meta">
+        <span><i class="fas fa-car"></i> ${b.vehicle_number||'N/A'}</span>
+        <span><i class="fas fa-wrench"></i> ${b.service_name}</span>
+        <span><i class="fas fa-rupee-sign"></i> ₹${b.price.toLocaleString('en-IN')}</span>
+        <span><i class="fas fa-user"></i> ${b.user_name}</span>
+      </div>
+    </div>
+
+    <div class="status-timeline">
+      ${STATUS_ORDER.map((s,i)=>`
+        <div class="timeline-step ${i<=statusIdx?'done':''} ${i===statusIdx?'active':''}">
+          <div class="timeline-dot"><i class="fas ${i<=statusIdx?'fa-check':i===statusIdx?'fa-clock':'fa-circle'}"></i></div>
+          <div class="timeline-label">${s}</div>
+        </div>
+      `).join('<div class="timeline-line"></div>')}
+    </div>
+
+    <div class="track-details">
+      <div><b>Booked On:</b> ${b.created_at}</div>
+      ${b.scheduled_date?`<div><b>Scheduled:</b> ${b.scheduled_date}</div>`:''}
+      ${b.notes?`<div><b>Notes:</b> ${b.notes}</div>`:''}
+    </div>
+
+    <h4 style="margin-top:1.5rem;margin-bottom:0.75rem"><i class="fas fa-history"></i> Status History</h4>
+    <div class="history-list">
+      ${b.history.map(h=>`<div class="history-item"><span class="status-badge status-${h.status.toLowerCase().replace(/ /g,'-')}">${h.status}</span><span class="history-time">${h.updated_at}</span></div>`).join('')}
+    </div>
+  </div>`;
+}
+
+document.getElementById('trackCode').addEventListener('keydown',e=>{ if(e.key==='Enter') doTrack(); });
+// Auto-track if query param present
+const params=new URLSearchParams(window.location.search);
+if(params.get('code')){ document.getElementById('trackCode').value=params.get('code'); doTrack(); }
+</script>
+{% endblock %}

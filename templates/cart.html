@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Shopping Cart - AutoCare Express{% endblock %}
+{% block content %}
+<div class="page-header"><h1><i class="fas fa-shopping-cart"></i> Shopping Cart</h1></div>
+<div class="container">
+  <div id="alertBox"></div>
+  <div class="cart-layout" id="cartLayout">
+    <div class="loading-spinner"><i class="fas fa-spinner fa-spin"></i> Loading cart...</div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+async function loadCart(){
+  const res=await fetchJSON('/api/cart');
+  const el=document.getElementById('cartLayout');
+  if(!res.success){ el.innerHTML='<p class="no-results">Please <a href="/login">login</a> to view cart.</p>'; return; }
+  if(!res.data||!res.data.length){
+    el.innerHTML='<div class="empty-cart"><i class="fas fa-shopping-cart"></i><p>Your cart is empty</p><a href="/parts" class="btn btn-primary">Shop Parts</a></div>'; return;
+  }
+  el.innerHTML=`
+    <div class="cart-items">
+      ${res.data.map(item=>`
+        <div class="cart-item" id="cartItem${item.id}">
+          <div class="cart-img">${item.image_path?`<img src="/${item.image_path}">`:'<i class="fas fa-cog"></i>'}</div>
+          <div class="cart-info">
+            <h3>${item.name}</h3>
+            <span class="price">₹${item.price.toLocaleString('en-IN')} each</span>
+          </div>
+          <div class="cart-qty">
+            <button onclick="changeQty(${item.id},${item.quantity-1})">−</button>
+            <span>${item.quantity}</span>
+            <button onclick="changeQty(${item.id},${item.quantity+1})">+</button>
+          </div>
+          <div class="cart-total">₹${(item.price*item.quantity).toLocaleString('en-IN')}</div>
+          <button class="cart-remove" onclick="removeItem(${item.id})"><i class="fas fa-trash"></i></button>
+        </div>
+      `).join('')}
+    </div>
+    <div class="cart-summary">
+      <h3>Order Summary</h3>
+      <div class="summary-row"><span>Subtotal</span><span>₹${res.total.toLocaleString('en-IN')}</span></div>
+      <div class="summary-row"><span>Service Tax (18%)</span><span>₹${(res.total*0.18).toLocaleString('en-IN',{maximumFractionDigits:0})}</span></div>
+      <div class="summary-row total"><span>Total</span><span>₹${(res.total*1.18).toLocaleString('en-IN',{maximumFractionDigits:0})}</span></div>
+      <a href="/payment" class="btn btn-primary btn-full"><i class="fas fa-credit-card"></i> Proceed to Payment</a>
+    </div>
+  `;
+}
+
+async function changeQty(id,qty){
+  const res=await api(`/api/cart/${id}`,{quantity:qty},'PUT');
+  if(res.success){ loadCart(); updateCartBadge(); }
+}
+
+async function removeItem(id){
+  const res=await fetchJSON(`/api/cart/${id}`,'DELETE');
+  if(res.success){ loadCart(); updateCartBadge(); }
+  else showAlert(res.message,'error');
+}
+
+document.addEventListener('DOMContentLoaded',loadCart);
+</script>
+{% endblock %}

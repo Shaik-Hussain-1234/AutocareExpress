@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% block title %}Book a Service - AutoCare Express{% endblock %}
+{% block content %}
+<div class="page-header"><h1><i class="fas fa-calendar-plus"></i> Book a Service</h1><p>Schedule your vehicle service in minutes</p></div>
+<div class="container">
+  <div id="alertBox"></div>
+  <div class="booking-layout">
+    <div class="booking-form-card">
+      <h3>Service Details</h3>
+      <div class="form-group">
+        <label>Select Service</label>
+        <select id="serviceId" required>
+          <option value="">-- Choose a service --</option>
+        </select>
+      </div>
+      <div class="service-detail-card" id="serviceDetail" style="display:none"></div>
+      <div class="form-group">
+        <label>Vehicle Number</label>
+        <input type="text" id="vehicleNo" placeholder="e.g. TS09AB1234" required>
+      </div>
+      <div class="form-group">
+        <label>Current Mileage (km)</label>
+        <input type="number" id="mileage" placeholder="e.g. 15000" min="0">
+      </div>
+      <div class="form-group">
+        <label>Preferred Date</label>
+        <input type="date" id="schedDate" min="">
+      </div>
+      <div class="form-group">
+        <label>Special Notes</label>
+        <textarea id="notes" rows="3" placeholder="Any specific issues or requests..."></textarea>
+      </div>
+      <button class="btn btn-primary btn-full" onclick="submitBooking()">
+        <i class="fas fa-calendar-check"></i> Confirm Booking
+      </button>
+    </div>
+    <div class="booking-sidebar">
+      <div class="recommend-card" id="recommendCard" style="display:none">
+        <h4><i class="fas fa-lightbulb"></i> Recommended Services</h4>
+        <div id="recommendList"></div>
+      </div>
+      <div class="info-card">
+        <h4><i class="fas fa-info-circle"></i> What to Expect</h4>
+        <ul>
+          <li>Instant tracking code on confirmation</li>
+          <li>Real-time status updates</li>
+          <li>Expert technicians</li>
+          <li>Genuine parts used</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Success Modal -->
+  <div class="modal" id="successModal" style="display:none">
+    <div class="modal-content">
+      <div class="success-icon"><i class="fas fa-check-circle"></i></div>
+      <h2>Booking Confirmed!</h2>
+      <p>Your tracking code:</p>
+      <div class="tracking-code-display" id="trackingCodeDisplay"></div>
+      <p>Use this code to track your service status anytime.</p>
+      <div style="display:flex;gap:1rem;justify-content:center;flex-wrap:wrap">
+        <a href="/tracking" class="btn btn-primary"><i class="fas fa-map-marker-alt"></i> Track Now</a>
+        <button class="btn btn-outline" onclick="document.getElementById('successModal').style.display='none'">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded',async()=>{
+  checkAuthRedirect();
+  // Set min date to today
+  const today=new Date().toISOString().split('T')[0];
+  document.getElementById('schedDate').min=today;
+  // Load services
+  const res=await fetchJSON('/api/services');
+  if(res.data){
+    const sel=document.getElementById('serviceId');
+    res.data.forEach(s=>{
+      sel.innerHTML+=`<option value="${s.id}" data-price="${s.price}" data-dur="${s.duration_mins}" data-desc="${s.description||''}">${s.name} — ₹${s.price.toLocaleString('en-IN')}</option>`;
+    });
+  }
+});
+
+document.getElementById('serviceId').addEventListener('change',function(){
+  const opt=this.options[this.selectedIndex];
+  const detail=document.getElementById('serviceDetail');
+  if(!opt.value){ detail.style.display='none'; return; }
+  detail.style.display='block';
+  detail.innerHTML=`<div class="svc-detail-inner">
+    <span class="price">₹${parseInt(opt.dataset.price).toLocaleString('en-IN')}</span>
+    <span class="duration"><i class="fas fa-clock"></i> ${opt.dataset.dur} mins</span>
+    <p>${opt.dataset.desc}</p>
+  </div>`;
+});
+
+document.getElementById('mileage').addEventListener('change',async function(){
+  const km=parseInt(this.value)||0;
+  if(km<1000) return;
+  const res=await fetchJSON(`/api/bookings/recommend?mileage=${km}`);
+  const card=document.getElementById('recommendCard');
+  if(res.data&&res.data.length){
+    card.style.display='block';
+    document.getElementById('recommendList').innerHTML=res.data.map(s=>`
+      <div class="rec-item" onclick="document.getElementById('serviceId').value='${s.id}';document.getElementById('serviceId').dispatchEvent(new Event('change'))">
+        <b>${s.name}</b> — ₹${s.price.toLocaleString('en-IN')}
+      </div>
+    `).join('');
+  }
+});
+
+async function submitBooking(){
+  const res=await api('/api/bookings',{
+    service_id:parseInt(val('serviceId')),
+    vehicle_number:val('vehicleNo'),
+    mileage:parseInt(val('mileage'))||0,
+    notes:val('notes'),
+    scheduled_date:val('schedDate')
+  });
+  if(res.success){
+    document.getElementById('trackingCodeDisplay').textContent=res.data.tracking_code;
+    document.getElementById('successModal').style.display='flex';
+  } else {
+    showAlert(res.message||'Booking failed','error');
+  }
+}
+</script>
+{% endblock %}

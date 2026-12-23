@@ -1,13 +1,13 @@
 {% extends "base.html" %}
-{% block title %}Book a Service - AutoCare Express{% endblock %}
+{% block title %}Book Automotive Service – AutoCare Express{% endblock %}
 {% block content %}
 <div class="page-banner">
   <div class="container d-flex flex-wrap justify-content-between align-items-center gap-3">
     <div>
-      <h2 class="fw-bold mb-1"><i class="fas fa-calendar-plus me-2 text-info"></i>Book Automotive Service</h2>
-      <p class="mb-0 text-white-50">Select one or multiple services, compare verified garages, and lock an available time slot</p>
+      <h2 class="fw-bold mb-1">Book Automotive Service</h2>
+      <p class="mb-0 text-secondary">Select a service package or individual repairs, compare nearby workshops, and lock an available slot</p>
     </div>
-    <a href="/tracking" class="btn btn-outline-light rounded-pill px-4"><i class="fas fa-route me-1"></i> Track Existing Booking</a>
+    <a href="/tracking" class="btn btn-outline-light"><i class="fas fa-route me-1"></i> Track Booking</a>
   </div>
 </div>
 
@@ -15,93 +15,104 @@
   <div id="alertBox"></div>
   <div class="row g-4">
     <div class="col-lg-8">
-      <div class="ac-card">
-        <form id="bookingForm" onsubmit="submitBooking(event)">
+      <form id="bookingForm" onsubmit="submitBooking(event)" class="d-grid gap-4">
+
+        <!-- Step 1: Location -->
+        <div class="ac-card">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <h5 class="fw-bold mb-0">Step 1 — Confirm Service Location</h5>
+            <button type="button" class="btn btn-sm btn-outline-primary" onclick="openLocationModal()">Change Location</button>
+          </div>
+          <div class="small text-muted" id="bkLocDisplay">No location selected yet. Click Change Location to filter workshops by distance.</div>
+        </div>
+
+        <!-- Step 2: Vehicle -->
+        <div class="ac-card">
+          <h5 class="fw-bold mb-3">Step 2 — Select Vehicle</h5>
           <div class="row g-3">
             <div class="col-md-6">
-              <label class="form-label small fw-semibold">Select Registered Vehicle</label>
+              <label class="form-label small fw-semibold">Registered Vehicle</label>
               <select class="form-select" id="bVehicleId" onchange="onVehicleSelect()">
-                <option value="">-- Enter Vehicle Number Manually --</option>
+                <option value="">-- Enter Registration Manually --</option>
               </select>
             </div>
-            <div class="col-md-6">
-              <label class="form-label small fw-semibold">Vehicle Registration Number *</label>
-              <input class="form-control text-uppercase" id="bVehicleNo" placeholder="e.g. TS09EX4512" required>
-            </div>
-
-            <div class="col-12">
-              <label class="form-label small fw-semibold">Select Service(s) *</label>
-              <div id="servicesChecklist" class="row g-2 p-2 border rounded" style="max-height:260px;overflow-y:auto">
-                <div class="col-12 text-muted small">Loading service catalogue...</div>
-              </div>
-            </div>
-
-            <div class="col-md-6">
-              <label class="form-label small fw-semibold">Select Verified Service Centre *</label>
-              <select class="form-select" id="bGarageId" required onchange="loadSlots()"></select>
+            <div class="col-md-3">
+              <label class="form-label small fw-semibold">Registration # *</label>
+              <input class="form-control text-uppercase" id="bVehicleNo" placeholder="TS09EX4512" required>
             </div>
             <div class="col-md-3">
-              <label class="form-label small fw-semibold">Preferred Date *</label>
-              <input type="date" class="form-control" id="bDate" required onchange="loadSlots()">
-            </div>
-            <div class="col-md-3">
-              <label class="form-label small fw-semibold">Time Slot *</label>
-              <select class="form-select" id="bSlot" required>
-                <option value="09:00 AM">09:00 AM</option>
-                <option value="11:00 AM">11:00 AM</option>
-                <option value="02:00 PM">02:00 PM</option>
-                <option value="04:00 PM">04:00 PM</option>
-              </select>
-            </div>
-
-            <div class="col-md-4">
-              <label class="form-label small fw-semibold">Current Odometer (km)</label>
+              <label class="form-label small fw-semibold">Odometer (km)</label>
               <input type="number" class="form-control" id="bOdometer" min="0" value="0">
             </div>
-            <div class="col-md-4">
-              <label class="form-label small fw-semibold">Service Mode</label>
-              <select class="form-select" id="bMode" onchange="togglePickupAddr()">
-                <option value="garage_visit">Garage Visit</option>
-                <option value="pickup_drop">Pickup & Drop</option>
-              </select>
-            </div>
-            <div class="col-md-4">
-              <label class="form-label small fw-semibold">Upload Photos (Optional)</label>
-              <input type="file" class="form-control" id="bPhotos" accept="image/*" multiple>
-            </div>
+          </div>
+          <div id="evNotice" class="alert alert-info small mt-3 mb-0" style="display:none">
+            Electric Vehicle selected — petrol/diesel engine oil and spark plug services are automatically filtered out.
+          </div>
+        </div>
 
-            <div class="col-12" id="pickupAddrWrap" style="display:none">
-              <label class="form-label small fw-semibold">Pickup & Drop Address *</label>
-              <input class="form-control" id="bPickupAddr" placeholder="House/Flat, Street, Landmark, City">
-            </div>
+        <!-- Step 3: Service Packages & Individual Services -->
+        <div class="ac-card">
+          <h5 class="fw-bold mb-3">Step 3 — Choose Service Package or Individual Services</h5>
+          <h6 class="small fw-bold text-uppercase text-muted mb-2">Complete Servicing Packages</h6>
+          <div class="row g-3 mb-4" id="packagesGrid"></div>
 
-            <div class="col-12">
-              <label class="form-label small fw-semibold">Describe Symptoms / Additional Notes</label>
-              <textarea class="form-control" id="bNotes" rows="2" placeholder="Any noises, vibrations, warning lights, or special instructions..."></textarea>
-            </div>
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <h6 class="small fw-bold text-uppercase text-muted mb-0">Individual Services &amp; Repairs</h6>
+            <input class="form-control form-control-sm w-auto" id="svcFilter" placeholder="Filter services..." oninput="renderServices()">
+          </div>
+          <div class="row g-2" id="individualGrid" style="max-height:280px;overflow-y:auto"></div>
+        </div>
 
-            <div class="col-12 text-end">
-              <button class="btn btn-primary rounded-pill px-5 py-2 fw-bold" type="submit"><i class="fas fa-calendar-check me-2"></i>Confirm Service Booking</button>
+        <!-- Step 4: Nearby Service Centres -->
+        <div class="ac-card">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <h5 class="fw-bold mb-0">Step 4 — Select Nearby Workshop</h5>
+            <select class="form-select form-select-sm w-auto" id="bRadius" onchange="loadNearbyWorkshops()">
+              <option value="5">Within 5 km</option>
+              <option value="10" selected>Within 10 km</option>
+              <option value="20">Within 20 km</option>
+              <option value="50">Within 50 km</option>
+              <option value="">All Registered Cities</option>
+            </select>
+          </div>
+          <input type="hidden" id="bGarageId" required>
+          <div class="row g-3">
+            <div class="col-md-7">
+              <div id="bkGaragesList" class="d-grid gap-2" style="max-height:300px;overflow-y:auto"></div>
+            </div>
+            <div class="col-md-5">
+              <div id="bkMap" class="rounded border" style="height:300px;z-index:1"></div>
             </div>
           </div>
-        </form>
-      </div>
+        </div>
+
+        <!-- Step 5 & 6: Date, Slot, Mode & Notes -->
+        <div class="ac-card">
+          <h5 class="fw-bold mb-3">Step 5 &amp; 6 — Date, Time Slot &amp; Service Mode</h5>
+          <div class="row g-3">
+            <div class="col-md-4"><label class="form-label small fw-semibold">Preferred Date *</label><input type="date" class="form-control" id="bDate" required onchange="loadSlots()"></div>
+            <div class="col-md-4"><label class="form-label small fw-semibold">Time Slot *</label><select class="form-select" id="bSlot" required><option value="09:00 AM">09:00 AM</option><option value="11:00 AM">11:00 AM</option><option value="02:00 PM">02:00 PM</option><option value="04:00 PM">04:00 PM</option></select></div>
+            <div class="col-md-4"><label class="form-label small fw-semibold">Service Mode</label><select class="form-select" id="bMode" onchange="togglePickupAddr()"><option value="garage_visit">Garage Visit</option><option value="pickup_drop">Pickup &amp; Drop</option></select></div>
+            <div class="col-12" id="pickupAddrWrap" style="display:none"><label class="form-label small fw-semibold">Pickup &amp; Drop Address *</label><input class="form-control" id="bPickupAddr" placeholder="House/Flat, Street, Landmark, City"></div>
+            <div class="col-md-8"><label class="form-label small fw-semibold">Issue Description / Notes</label><input class="form-control" id="bNotes" placeholder="Describe noises, warning lights, or requests..."></div>
+            <div class="col-md-4"><label class="form-label small fw-semibold">Photos (Optional)</label><input type="file" class="form-control" id="bPhotos" accept="image/*" multiple></div>
+          </div>
+        </div>
+      </form>
     </div>
 
+    <!-- Step 7: Review Summary -->
     <div class="col-lg-4">
-      <div class="ac-card mb-4">
-        <h5 class="fw-bold mb-3"><i class="fas fa-receipt text-primary me-2"></i>Estimated Summary</h5>
-        <div id="bSummaryItems" class="small text-muted mb-3">Select one or more services to see indicative pricing.</div>
-        <div class="d-flex justify-content-between border-top pt-2 fw-bold">
-          <span>Indicative Estimate</span>
-          <span class="text-primary fs-5" id="bEstTotal">₹0</span>
+      <div class="ac-card sticky-top" style="top:84px">
+        <h5 class="fw-bold mb-3">Step 7 — Review &amp; Confirm</h5>
+        <div class="small text-muted mb-2" id="bSelectedGarageLabel">No workshop selected yet.</div>
+        <div id="bSummaryItems" class="small mb-3">Select a package or individual service.</div>
+        <div class="d-flex justify-content-between border-top pt-2 fw-bold mb-3">
+          <span>Starting Estimate</span>
+          <span class="text-primary fs-5" id="bEstTotal">₹0.00</span>
         </div>
+        <button class="btn btn-primary w-100 fw-bold" onclick="document.getElementById('bookingForm').requestSubmit()">Confirm Service Booking</button>
         <small class="text-muted d-block mt-2">Final repair quotation will be confirmed after mechanic inspection and requires your approval.</small>
-      </div>
-
-      <div class="ac-card" id="bAiRecommendCard" style="display:none">
-        <h6 class="fw-bold mb-2"><i class="fas fa-brain text-info me-1"></i> AI Recommended for Selected Vehicle</h6>
-        <div id="bAiRecommendList" class="small"></div>
       </div>
     </div>
   </div>
@@ -109,77 +120,163 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-let servicesList = [];
-let vehiclesList = [];
+let servicesList = [], vehiclesList = [], selectedServiceIds = new Set();
+let bkMap = L.map('bkMap').setView([20.5937, 78.9629], 5);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap' }).addTo(bkMap);
+let bkLayer = L.layerGroup().addTo(bkMap);
 
 async function initBooking() {
   const today = new Date().toISOString().split('T')[0];
   document.getElementById('bDate').min = today;
   document.getElementById('bDate').value = today;
 
-  const [sRes, gRes, vRes] = await Promise.all([fetchJSON('/api/services'), fetchJSON('/api/garages'), fetchJSON('/api/vehicles')]);
+  const [meRes, sRes] = await Promise.all([fetchJSON('/api/me'), fetchJSON('/api/services')]);
   servicesList = sRes.data || [];
-  vehiclesList = vRes.data || [];
-  const garages = gRes.data || [];
-
-  document.getElementById('servicesChecklist').innerHTML = servicesList.map(s => `
-    <div class="col-md-6">
-      <label class="d-flex align-items-start gap-2 p-2 border rounded h-100 cursor-pointer">
-        <input type="checkbox" class="form-check-input mt-1 svc-chk" value="${s.id}" onchange="updateEstimate()">
-        <div class="small">
-          <div class="fw-semibold">${esc(s.name)}</div>
-          <div class="text-muted">${fmtINR(s.base_price)} • ${esc(s.estimated_duration || '2 hrs')}</div>
-        </div>
-      </label>
-    </div>
-  `).join('');
-
-  document.getElementById('bGarageId').innerHTML = garages.map(g =>
-    `<option value="${g.id}">${esc(g.name)} (${esc(g.city)}) ★ ${Number(g.rating_avg || 0).toFixed(1)}</option>`
-  ).join('');
-
-  document.getElementById('bVehicleId').innerHTML = '<option value="">-- Enter Vehicle Number Manually --</option>' +
-    vehiclesList.map(v => `<option value="${v.id}">${esc(v.brand)} ${esc(v.model)} (${esc(v.reg_number)})</option>`).join('');
+  if (meRes && meRes.logged_in) {
+    const vRes = await fetchJSON('/api/vehicles');
+    vehiclesList = vRes.data || [];
+    document.getElementById('bVehicleId').innerHTML = '<option value="">-- Enter Registration Manually --</option>' +
+      vehiclesList.map(v => `<option value="${v.id}">${esc(v.brand)} ${esc(v.model)} (${esc(v.reg_number)})</option>`).join('');
+  }
 
   const qs = new URLSearchParams(location.search);
+  if (qs.get('service_id')) selectedServiceIds.add(Number(qs.get('service_id')));
   if (qs.get('vehicle_id')) { document.getElementById('bVehicleId').value = qs.get('vehicle_id'); onVehicleSelect(); }
   if (qs.get('garage_id')) document.getElementById('bGarageId').value = qs.get('garage_id');
-  loadSlots();
+
+  renderServices();
+  loadNearbyWorkshops();
+  updateEstimate();
 }
 
-async function onVehicleSelect() {
+function isSelectedVehicleEV() {
+  const vid = Number(val('bVehicleId'));
+  const v = vehiclesList.find(x => x.id === vid);
+  return v && (v.fuel_type || '').toLowerCase() === 'electric';
+}
+
+function onVehicleSelect() {
   const vid = Number(val('bVehicleId'));
   const v = vehiclesList.find(x => x.id === vid);
   if (v) {
     document.getElementById('bVehicleNo').value = v.reg_number;
     document.getElementById('bOdometer').value = v.current_odometer || 0;
-    const mRes = await fetchJSON(`/api/vehicles/${vid}/maintenance`);
-    const recs = (mRes.data || []).filter(p => p.status === 'red' || p.status === 'yellow');
-    const card = document.getElementById('bAiRecommendCard');
-    if (recs.length) {
-      card.style.display = 'block';
-      document.getElementById('bAiRecommendList').innerHTML = recs.slice(0, 4).map(r =>
-        `<div class="py-1 border-bottom"><strong>${esc(r.title || r.component)}</strong> <span class="badge bg-warning text-dark">${esc(r.status)}</span></div>`
-      ).join('');
-    } else {
-      card.style.display = 'none';
-    }
   }
+  document.getElementById('evNotice').style.display = isSelectedVehicleEV() ? 'block' : 'none';
+  renderServices();
+}
+
+function renderServices() {
+  const isEv = isSelectedVehicleEV();
+  const q = val('svcFilter').toLowerCase();
+  const pkgs = servicesList.filter(s => s.is_package);
+  const inds = servicesList.filter(s => !s.is_package && (!isEv || !/oil|spark|fuel|engine/i.test(s.name)) && (!q || s.name.toLowerCase().includes(q)));
+
+  document.getElementById('packagesGrid').innerHTML = pkgs.map(p => {
+    const chk = selectedServiceIds.has(p.id);
+    return `<div class="col-md-6">
+      <div class="p-3 border rounded h-100 ${chk ? 'border-primary bg-light' : ''}">
+        <div class="d-flex justify-content-between align-items-start mb-1">
+          <strong class="small">${esc(p.name)}</strong>
+          <strong class="text-primary">${fmtINR(p.base_price)}</strong>
+        </div>
+        <p class="small text-muted mb-2">${esc(p.description)}</p>
+        <details class="small mb-2">
+          <summary class="text-primary cursor-pointer">View Inclusions (${(p.inclusions || []).length})</summary>
+          <ul class="mt-1 mb-1 ps-3">${(p.inclusions || []).map(i => `<li>${esc(i)}</li>`).join('')}</ul>
+        </details>
+        <button type="button" class="btn btn-sm ${chk ? 'btn-primary' : 'btn-outline-primary'} w-100" onclick="toggleSvc(${p.id})">${chk ? 'Selected' : 'Select Package'}</button>
+      </div>
+    </div>`;
+  }).join('');
+
+  document.getElementById('individualGrid').innerHTML = inds.map(s => {
+    const chk = selectedServiceIds.has(s.id);
+    return `<div class="col-md-6">
+      <label class="d-flex align-items-start gap-2 p-2 border rounded h-100 cursor-pointer">
+        <input type="checkbox" class="form-check-input mt-1" ${chk ? 'checked' : ''} onchange="toggleSvc(${s.id})">
+        <div class="small"><div class="fw-semibold">${esc(s.name)}</div><div class="text-muted">${fmtINR(s.base_price)} • ${esc(s.estimated_duration)}</div></div>
+      </label>
+    </div>`;
+  }).join('');
+}
+
+function toggleSvc(id) {
+  if (selectedServiceIds.has(id)) selectedServiceIds.delete(id);
+  else selectedServiceIds.add(id);
+  renderServices();
+  updateEstimate();
+}
+
+function updateEstimate() {
+  const sel = servicesList.filter(s => selectedServiceIds.has(s.id));
+  const total = sel.reduce((a, b) => a + Number(b.base_price || 0), 0);
+  document.getElementById('bSummaryItems').innerHTML = sel.length
+    ? sel.map(s => `<div class="d-flex justify-content-between py-1 border-bottom"><span>${esc(s.name)}</span><span>${fmtINR(s.base_price)}</span></div>`).join('')
+    : 'Select at least one package or service.';
+  document.getElementById('bEstTotal').textContent = fmtINR(total);
+}
+
+async function loadNearbyWorkshops() {
+  const loc = getSavedLocation();
+  if (loc && loc.label) document.getElementById('bkLocDisplay').textContent = `Confirmed Location: ${loc.label}`;
+  const params = new URLSearchParams({ include_external: 'true' });
+  if (val('bRadius')) params.set('max_distance', val('bRadius'));
+  if (loc && loc.lat && loc.lng) {
+    params.set('lat', loc.lat); params.set('lng', loc.lng);
+    bkMap.setView([loc.lat, loc.lng], 12);
+  } else if (loc && loc.city) {
+    params.set('q', loc.city);
+  }
+
+  const res = await fetchJSON('/api/garages?' + params.toString());
+  const reg = res.data || [];
+  const ext = res.external || [];
+  bkLayer.clearLayers();
+  const box = document.getElementById('bkGaragesList');
+
+  if (!reg.length && !ext.length) {
+    box.innerHTML = `<div class="p-3 border rounded text-center small text-muted">No workshops found within ${val('bRadius') || 'selected'} km. Expand your radius above.</div>`;
+    return;
+  }
+
+  const curGid = Number(val('bGarageId'));
+  let html = reg.map(g => {
+    if (g.lat && g.lng) L.marker([g.lat, g.lng]).bindPopup(`<strong>${esc(g.name)}</strong>`).addTo(bkLayer);
+    const active = curGid === g.id;
+    return `<div class="p-2 border rounded ${active ? 'border-primary bg-light' : ''}">
+      <div class="d-flex justify-content-between align-items-start">
+        <div class="small">
+          <strong>${esc(g.name)}</strong>
+          <div class="text-muted">${esc(g.address)}, ${esc(g.city)} ${g.distance_km !== undefined ? `• <strong>${g.distance_km} km</strong>` : ''}</div>
+        </div>
+        <button type="button" class="btn btn-sm ${active ? 'btn-primary' : 'btn-outline-primary'}" onclick="selectGarage(${g.id}, '${esc(g.name)}')">${active ? 'Selected' : 'Select'}</button>
+      </div>
+    </div>`;
+  }).join('');
+
+  if (ext.length) {
+    html += `<div class="small fw-bold text-muted mt-2">External Nearby Garages &amp; Showrooms (Map Directory)</div>` + ext.slice(0, 4).map(e =>
+      `<div class="p-2 border rounded small">
+        <div class="d-flex justify-content-between"><strong>${esc(e.name)}</strong><span class="badge bg-secondary">${esc(e.category_label)}</span></div>
+        <div class="text-muted">${esc(e.address)} • ${e.distance_km} km • <a href="https://www.openstreetmap.org/directions?to=${e.lat},${e.lng}" target="_blank" rel="noopener">Directions</a></div>
+      </div>`
+    ).join('');
+  }
+  box.innerHTML = html;
+  if (!curGid && reg[0]) selectGarage(reg[0].id, reg[0].name);
+}
+
+function selectGarage(gid, gname) {
+  document.getElementById('bGarageId').value = gid;
+  document.getElementById('bSelectedGarageLabel').textContent = `Selected Workshop: ${gname}`;
+  loadSlots();
 }
 
 function togglePickupAddr() {
   document.getElementById('pickupAddrWrap').style.display = val('bMode') === 'pickup_drop' ? 'block' : 'none';
-}
-
-function updateEstimate() {
-  const checked = Array.from(document.querySelectorAll('.svc-chk:checked')).map(c => Number(c.value));
-  const selected = servicesList.filter(s => checked.includes(s.id));
-  const total = selected.reduce((a, b) => a + Number(b.base_price || 0), 0);
-  document.getElementById('bSummaryItems').innerHTML = selected.length
-    ? selected.map(s => `<div class="d-flex justify-content-between py-1 border-bottom"><span>${esc(s.name)}</span><span>${fmtINR(s.base_price)}</span></div>`).join('')
-    : 'Select one or more services to see indicative pricing.';
-  document.getElementById('bEstTotal').textContent = fmtINR(total);
 }
 
 async function loadSlots() {
@@ -195,11 +292,11 @@ async function loadSlots() {
 
 async function submitBooking(e) {
   e.preventDefault();
-  const checked = Array.from(document.querySelectorAll('.svc-chk:checked')).map(c => c.value);
-  if (!checked.length) return toast('Please select at least one service.', 'error');
+  if (!selectedServiceIds.size) return toast('Please select at least one service or package.', 'error');
+  if (!val('bGarageId')) return toast('Please select a workshop.', 'error');
 
   const fd = new FormData();
-  checked.forEach(id => fd.append('service_ids', id));
+  selectedServiceIds.forEach(id => fd.append('service_ids', id));
   if (val('bVehicleId')) fd.append('vehicle_id', val('bVehicleId'));
   fd.append('vehicle_number', val('bVehicleNo').toUpperCase());
   fd.append('garage_id', val('bGarageId'));
@@ -214,12 +311,13 @@ async function submitBooking(e) {
   const res = await api('/api/bookings', fd, 'POST');
   if (res.success) {
     toast(res.message || 'Booking confirmed!', 'success');
-    setTimeout(() => { location.href = '/tracking?code=' + encodeURIComponent(res.data?.booking_code || ''); }, 900);
+    setTimeout(() => { location.href = '/tracking?code=' + encodeURIComponent(res.data?.booking_code || ''); }, 800);
   } else {
     showAlert(res.message || 'Booking failed', 'error');
   }
 }
 
+window.addEventListener('ac:location-changed', loadNearbyWorkshops);
 initBooking();
 </script>
 {% endblock %}

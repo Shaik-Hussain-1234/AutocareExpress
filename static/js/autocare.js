@@ -19,12 +19,12 @@ function val(id) {
 
 function fmtINR(amount) {
   const n = Number(amount || 0);
-  return '₹' + n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  return '₹' + n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 async function api(url, body = null, method = 'POST') {
   try {
-    const opts = { method, headers: { 'X-CSRFToken': getCsrfToken() } };
+    const opts = { method, credentials: 'same-origin', headers: { 'X-CSRFToken': getCsrfToken() } };
     if (body instanceof FormData) {
       opts.body = body;
     } else if (body !== null && method !== 'GET' && method !== 'DELETE') {
@@ -32,9 +32,19 @@ async function api(url, body = null, method = 'POST') {
       opts.body = JSON.stringify(body);
     }
     const res = await fetch(url, opts);
-    return await res.json();
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (ct.includes('application/json')) {
+      return await res.json();
+    }
+    if (res.status === 401 || res.redirected) {
+      return { success: false, status: res.status, message: 'Authentication required. Please sign in to continue.' };
+    }
+    if (res.status === 400) {
+      return { success: false, status: 400, message: 'Session security token expired. Please refresh the page and try again.' };
+    }
+    return { success: false, status: res.status, message: `Server returned status ${res.status}. Please try again.` };
   } catch (e) {
-    return { success: false, message: 'Network error. Please try again.' };
+    return { success: false, message: 'Unable to reach the AutoCare server. Check that the server is running.' };
   }
 }
 

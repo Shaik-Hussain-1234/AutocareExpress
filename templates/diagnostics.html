@@ -35,8 +35,33 @@
               </select>
             </div>
             <div class="col-md-6">
-              <label class="form-label small fw-semibold">Upload Damage Photos (up to 4)</label>
+              <label class="form-label small fw-semibold">Damaged Area / Component</label>
+              <select class="form-select" id="dmgComponent">
+                <option value="">-- Auto-Detect / Assess from Photo --</option>
+                <option value="minor_scratch">Minor Scratch</option>
+                <option value="small_dent">Small Dent</option>
+                <option value="bumper_damage">Bumper Damage</option>
+                <option value="headlight_broken">Broken Headlight</option>
+                <option value="bonnet_damage">Bonnet Damage</option>
+                <option value="windshield_crack">Damaged Windscreen</option>
+                <option value="front_collision">Significant Front-End Collision</option>
+              </select>
+            </div>
+            <div class="col-12">
+              <label class="form-label small fw-semibold">Upload Damage Photos (1 to 6 photos)</label>
               <input type="file" class="form-control" id="dmgFiles" accept="image/*" multiple onchange="previewDamageImages()">
+            </div>
+            <div class="col-12">
+              <label class="form-label small fw-semibold">Post-Accident Safety Check (Select any that apply)</label>
+              <div class="d-flex flex-wrap gap-3 small p-2 border rounded">
+                <label class="form-check-label"><input type="checkbox" class="form-check-input safety-chk me-1" value="not_starting">Vehicle not starting</label>
+                <label class="form-check-label"><input type="checkbox" class="form-check-input safety-chk me-1" value="fluid_leak">Visible fluid leak</label>
+                <label class="form-check-label"><input type="checkbox" class="form-check-input safety-chk me-1" value="smoke_fire">Smoke / Fire</label>
+                <label class="form-check-label"><input type="checkbox" class="form-check-input safety-chk me-1" value="airbags">Airbags deployed</label>
+                <label class="form-check-label"><input type="checkbox" class="form-check-input safety-chk me-1" value="wheel_displaced">Wheel displaced / Tyre damaged</label>
+                <label class="form-check-label"><input type="checkbox" class="form-check-input safety-chk me-1" value="front_damage">Significant front-end damage</label>
+                <label class="form-check-label"><input type="checkbox" class="form-check-input safety-chk me-1" value="ev_battery_impact">EV battery impact</label>
+              </div>
             </div>
           </div>
 
@@ -195,10 +220,15 @@ async function analyzeDamage(e) {
     return;
   }
   const fd = new FormData();
-  files.slice(0, 4).forEach(f => fd.append('images', f));
-  capturedBlobs.slice(0, 4).forEach((b, i) => fd.append('images', b, `capture_${i}.jpg`));
+  files.slice(0, 6).forEach(f => fd.append('images', f));
+  capturedBlobs.slice(0, 6).forEach((b, i) => fd.append('images', b, `capture_${i}.jpg`));
   if (val('dmgVehicleId')) fd.append('vehicle_id', val('dmgVehicleId'));
-  if (userCoords.lat !== null) { fd.append('lat', userCoords.lat); fd.append('lng', userCoords.lng); }
+  if (val('dmgComponent')) fd.append('damaged_component', val('dmgComponent'));
+  const sFlags = Array.from(document.querySelectorAll('.safety-chk:checked')).map(c => c.value);
+  if (sFlags.length) fd.append('safety_flags', sFlags.join(','));
+  const loc = getSavedLocation();
+  if (loc && loc.lat && loc.lng) { fd.append('lat', loc.lat); fd.append('lng', loc.lng); }
+  else if (userCoords.lat !== null) { fd.append('lat', userCoords.lat); fd.append('lng', userCoords.lng); }
 
   const btn = document.getElementById('dmgSubmitBtn');
   btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Analyzing...';
@@ -212,22 +242,30 @@ async function analyzeDamage(e) {
   const reports = res.reports || [res.data];
   document.getElementById('dmgResultsBox').innerHTML = reports.map(r => {
     const dets = r.detections || [];
+    const hasCost = Number(r.estimated_cost_max || 0) > 0;
+    const costText = hasCost ? `${fmtINR(r.estimated_cost_min)} – ${fmtINR(r.estimated_cost_max)}` : (r.cost_note || 'Inspection required for an accurate repair estimate.');
+    const sBadge = r.safety_level === 'RED' ? 'bg-danger' : r.safety_level === 'AMBER' ? 'bg-warning text-dark' : 'bg-success';
+    const workshops = r.nearby_workshops || [];
     return `<div class="p-3 border rounded mb-3">
-      <div class="d-flex justify-content-between align-items-center mb-2">
-        <strong>Severity: <span class="badge ${r.overall_severity === 'severe' ? 'bg-danger' : r.overall_severity === 'moderate' ? 'bg-warning text-dark' : 'bg-info text-dark'}">${esc(r.overall_severity || 'Uncertain')}</span></strong>
-        <span class="small text-muted">Est. Repair: <strong>${fmtINR(r.estimated_cost_min)} – ${fmtINR(r.estimated_cost_max)}</strong></span>
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+        <strong>Visible Severity: <span class="badge bg-dark">${esc(r.overall_severity || 'Unable to assess')}</span></strong>
+        <span class="small">Est. Repair: <strong>${esc(costText)}</strong></span>
+      </div>
+      <div class="alert ${r.safety_level === 'RED' ? 'alert-danger' : r.safety_level === 'AMBER' ? 'alert-warning' : 'alert-success'} py-2 small mb-3">
+        <span class="badge ${sBadge} me-2">${esc(r.safety_level || 'AMBER')}</span>
+        <strong>${esc(r.safety_message || 'Arrange a professional inspection before driving.')}</strong>
       </div>
       <div class="row g-2 mb-2">
         <div class="col-6"><small class="text-muted d-block">Original</small><img src="${esc(r.original_image_path)}" class="img-fluid rounded border"></div>
-        <div class="col-6"><small class="text-muted d-block">AI Annotated</small><img src="${esc(r.annotated_image_path)}" class="img-fluid rounded border"></div>
+        <div class="col-6"><small class="text-muted d-block">AI Analysed</small><img src="${esc(r.annotated_image_path)}" class="img-fluid rounded border"></div>
       </div>
       ${dets.length ? `<ul class="small mb-2">${dets.map(d => `<li><strong>${esc(d.label || d.class)}</strong> (${Math.round((d.confidence || 0) * 100)}% confidence) – ${esc(d.suggested_repair || 'Inspection recommended')}</li>`).join('')}</ul>`
-      : `<div class="alert alert-warning py-2 small mb-2">Uncertain visual detection. Please schedule a professional mechanic inspection.</div>`}
-      <div class="small text-muted mb-2"><i class="fas fa-info-circle me-1"></i>${esc(r.disclaimer || 'All repair quotations must be confirmed by a certified mechanic.')}</div>
-      <div class="d-flex flex-wrap gap-2">
-        <a href="/booking?vehicle_id=${val('dmgVehicleId') || ''}" class="btn btn-sm btn-primary rounded-pill">Book Repair</a>
-        <a href="/roadside?vehicle_id=${val('dmgVehicleId') || ''}" class="btn btn-sm btn-danger rounded-pill">Request Towing</a>
-        <a href="/api/damage/reports/${r.id}/download" class="btn btn-sm btn-outline-secondary rounded-pill">Download Annotated Image</a>
+      : `<div class="small text-muted mb-2">No automated bounding boxes generated; professional physical inspection is recommended.</div>`}
+      ${workshops.length ? `<div class="small mb-2"><strong>Nearby Repair Centres:</strong> ${workshops.slice(0, 3).map(w => `${esc(w.name)}${w.distance_km ? ` (${w.distance_km} km)` : ''}`).join(' • ')}</div>` : ''}
+      <div class="d-flex flex-wrap gap-2 mt-2">
+        ${r.safety_level === 'RED' ? `<a href="/roadside?vehicle_id=${val('dmgVehicleId') || ''}" class="btn btn-sm btn-danger">Request Towing</a>` : `<a href="/roadside?vehicle_id=${val('dmgVehicleId') || ''}" class="btn btn-sm btn-outline-danger">Request Towing</a>`}
+        <a href="/booking?vehicle_id=${val('dmgVehicleId') || ''}" class="btn btn-sm btn-primary">Book Inspection / Repair</a>
+        <a href="/api/damage/reports/${r.id}/pdf" class="btn btn-sm btn-outline-secondary">Download Report PDF</a>
       </div>
     </div>`;
   }).join('');

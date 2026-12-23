@@ -1,29 +1,30 @@
-/* AutoCare Express – Obsidian + Velocity X + Apex Automotive Design System */
+/* AutoCare Express — Titanium Edition Design System */
 :root {
-  --ac-midnight: #0D1524;
-  --ac-obsidian: #080D16;
-  --ac-graphite: #1A2433;
-  --ac-sapphire: #2457E6;
-  --ac-electric: #3478F6;
-  --ac-titanium: #B8C2CF;
-  --ac-porcelain: #F5F7FA;
+  --ac-midnight: #101214;
+  --ac-obsidian: #101214;
+  --ac-graphite: #25282D;
+  --ac-dark-surface: #191C20;
+  --ac-sapphire: #E95918;
+  --ac-electric: #BE4010;
+  --ac-titanium: #B7BDC5;
+  --ac-porcelain: #F6F6F3;
   --ac-white: #FFFFFF;
-  --ac-text: #101828;
-  --ac-text-secondary: #475467;
-  --ac-border: #E4E7EC;
-  --ac-success: #16834A;
+  --ac-text: #17191D;
+  --ac-text-secondary: #555D68;
+  --ac-border: #E2E4E8;
+  --ac-success: #16794B;
   --ac-warning: #B45309;
-  --ac-emergency: #D92D20;
-  --ac-radius: 14px;
+  --ac-emergency: #C62828;
+  --ac-radius: 10px;
   --ac-transition: 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 [data-theme="dark"] {
-  --ac-porcelain: #080C14;
-  --ac-white: #111827;
-  --ac-text: #F8FAFC;
-  --ac-text-secondary: #B8C2CF;
-  --ac-border: #1E293B;
+  --ac-porcelain: #101214;
+  --ac-white: #191C20;
+  --ac-text: #F6F6F3;
+  --ac-text-secondary: #B7BDC5;
+  --ac-border: #25282D;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -202,16 +203,6 @@ body.is-home .ac-header.scrolled {
 }
 .btn-sos:hover { background: #B91C1C; color: #fff; }
 
-/* ── Cinematic Hero ── */
-.ac-hero {
-  background: radial-gradient(circle at 75% 25%, rgba(37, 99, 235, 0.22), transparent 55%),
-              linear-gradient(135deg, var(--ac-obsidian) 0%, var(--ac-midnight) 55%, var(--ac-graphite) 100%);
-  color: #fff;
-  padding: 132px 0 88px;
-  position: relative;
-  overflow: hidden;
-}
-
 .ac-hero-title {
   font-size: clamp(2.3rem, 4.5vw, 3.75rem);
   font-weight: 800;
@@ -252,9 +243,22 @@ body.is-home .ac-header.scrolled {
   transition: all var(--ac-transition);
 }
 .btn-sm { min-height: 36px; border-radius: 8px; }
-.btn-primary { background-color: var(--ac-sapphire); border-color: var(--ac-sapphire); }
-.btn-primary:hover { background-color: #1D4ED8; border-color: #1D4ED8; }
+.btn-primary { background-color: #E95918; border-color: #E95918; color: #fff; }
+.btn-primary:hover, .btn-primary:focus { background-color: #BE4010; border-color: #BE4010; color: #fff; }
+.btn-outline-primary { color: #E95918; border-color: #E95918; }
+.btn-outline-primary:hover { background-color: #E95918; border-color: #E95918; color: #fff; }
+.text-primary { color: #E95918 !important; }
+.bg-primary { background-color: #E95918 !important; }
 .btn-danger { background-color: var(--ac-emergency); border-color: var(--ac-emergency); }
+
+.ac-hero {
+  background: radial-gradient(circle at 75% 30%, rgba(233, 89, 24, 0.14), transparent 55%),
+              linear-gradient(135deg, #101214 0%, #191C20 55%, #25282D 100%);
+  color: #fff;
+  padding: 132px 0 88px;
+  position: relative;
+  overflow: hidden;
+}
 
 .page-banner {
   background: linear-gradient(135deg, var(--ac-obsidian), var(--ac-midnight));

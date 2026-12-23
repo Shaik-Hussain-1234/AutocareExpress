@@ -72,6 +72,12 @@ def ensure_schema_columns():
             ("transfer_status", "VARCHAR(40) DEFAULT 'not_initiated'"),
             ("settlement_status", "VARCHAR(40) DEFAULT 'pending'"),
         ],
+        "services": [
+            ("is_package", "BOOLEAN DEFAULT 0"),
+            ("inclusions_json", "TEXT DEFAULT '[]'"),
+            ("exclusions_json", "TEXT DEFAULT '[]'"),
+            ("warranty_info", "VARCHAR(120)"),
+        ],
     }
     for table, cols in additions.items():
         if not inspector.has_table(table):
@@ -114,6 +120,42 @@ def seed_reference_catalogs():
                 base_price=Decimal(str(price)), duration_mins=dur,
                 tax_rate=Decimal(str(tax)), icon=icon,
             ))
+
+    packages = [
+        ("Basic Service Package", "pkg-basic-service", "package", "Essential periodic inspection, oil check & exterior wash", 1499, 90, [
+            "Engine oil inspection & top-up", "Oil filter inspection", "Air filter cleaning",
+            "Brake inspection", "Coolant & battery inspection", "Tyre pressure check", "Exterior wash & digital inspection report"
+        ], ["Major part replacements", "Synthetic oil upgrade"]),
+        ("Standard General Service Package", "pkg-standard-service", "package", "Complete 10,000 km oil & filter replacement with 18-point check", 2499, 150, [
+            "Engine oil replacement", "Oil filter replacement", "Air filter cleaning", "Cabin filter inspection",
+            "Brake pad & fluid inspection", "Battery health, steering & suspension check", "Exterior wash, interior vacuum & road test"
+        ], ["Brake pad replacement", "Wheel alignment"]),
+        ("Comprehensive Service Package", "pkg-comprehensive-service", "package", "Full multi-system service including alignment, balancing & AC check", 4999, 240, [
+            "All Standard Service inclusions", "Air filter & cabin filter replacement", "Detailed engine diagnostics",
+            "Brake cleaning", "Wheel alignment & wheel balancing", "AC performance & transmission fluid inspection", "Battery load testing & underbody check"
+        ], ["Bodywork & painting", "AC refrigerant refill"]),
+        ("Premium Service Package", "pkg-premium-service", "package", "Flagship care with detailing, diagnostics & pickup/drop support", 7999, 300, [
+            "All Comprehensive Service inclusions", "Premium synthetic engine oil", "Detailed interior cleaning & exterior polish",
+            "Underbody wash & paint assessment", "Detailed digital health report", "Pickup & drop where available"
+        ], ["Accidental panel replacement"]),
+    ]
+    for name, slug, cat, desc, price, dur, inc, exc in packages:
+        row = ServiceCatalog.query.filter_by(slug=slug).first()
+        if not row:
+            row = ServiceCatalog(name=name, slug=slug, category=cat, description=desc, base_price=Decimal(str(price)), duration_mins=dur, tax_rate=Decimal("18.00"), icon="fa-box-open", is_package=True)
+            db.session.add(row)
+        row.is_package = True
+        row.inclusions_json = json.dumps(inc)
+        row.exclusions_json = json.dumps(exc)
+
+    ev_services = [
+        ("EV Diagnostic Assessment", "ev-diagnostics", "ev", "High-voltage system scan & thermal check by qualified EV technicians", 1499, 60, "fa-charging-station"),
+        ("EV Charging Port & Cable Inspection", "ev-charging-inspection", "ev", "CCS2/Type-2 charging port, interlock & onboard charger check", 899, 45, "fa-plug"),
+        ("EV Thermal & Coolant Inspection", "ev-thermal-inspection", "ev", "Battery thermal management coolant loop & pump check", 1199, 60, "fa-thermometer-half"),
+    ]
+    for name, slug, cat, desc, price, dur, icon in ev_services:
+        if not ServiceCatalog.query.filter_by(slug=slug).first():
+            db.session.add(ServiceCatalog(name=name, slug=slug, category=cat, description=desc, base_price=Decimal(str(price)), duration_mins=dur, tax_rate=Decimal("18.00"), icon=icon))
 
     rules = [
         ("engine", "Engine Maintenance", 15000, 365, "Full engine belt, gasket, mount & spark performance inspection", "fa-cogs", 1200, 3500, "engine-inspection"),
@@ -394,6 +436,8 @@ def seed_demo_data():
     # Demo Mechanics & Garages (Hyderabad, Bangalore, Chennai)
     garages_seed = [
         ("mech1.demo@autocare.in", "Vikram Reddy", "9848011223", "Apex AutoCare Hub – Banjara Hills", "Road No. 12, Banjara Hills, Hyderabad", "Hyderabad", "Telangana", "500034", 17.4126, 78.4482, True, ["Engine Diagnostics", "Brake Overhaul", "AC Service", "24x7 Towing"]),
+        ("mech4.demo@autocare.in", "Farhan Siddiqui", "9849011882", "Deccan Precision Garage – Langar Houz", "Main Road, Langar Houz, Hyderabad", "Hyderabad", "Telangana", "500008", 17.3728, 78.4197, True, ["Periodic Maintenance", "Brake Service", "Car Washing", "EV Service", "24x7 Towing"]),
+        ("mech5.demo@autocare.in", "Mahesh Goud", "9848022993", "EastGate Multi-Brand Auto – Uppal", "Warangal Highway, Uppal, Hyderabad", "Hyderabad", "Telangana", "500039", 17.4058, 78.5591, True, ["Engine Repair", "Denting & Painting", "Wheel Alignment", "24x7 Towing"]),
         ("mech2.demo@autocare.in", "Karthik Nair", "9845022334", "Precision Motors & Bodyworks – Koramangala", "80 Feet Road, Koramangala 4th Block, Bangalore", "Bangalore", "Karnataka", "560034", 12.9352, 77.6245, True, ["Bodywork & Painting", "Suspension", "Periodic Maintenance", "Flatbed Towing"]),
         ("mech3.demo@autocare.in", "Suresh Babu", "9840033445", "MetroDrive Service Centre – Anna Nagar", "2nd Avenue, Anna Nagar East, Chennai", "Chennai", "Tamil Nadu", "600102", 13.0850, 80.2101, False, ["Car Wash & Detailing", "Tyres & Alignment", "Electrical Repair"]),
     ]

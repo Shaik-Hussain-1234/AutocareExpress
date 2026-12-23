@@ -332,3 +332,58 @@ def test_strong_password_and_location_and_catalog_scale(client, app):
     rp = client.post("/api/reset-password", json={"token": tok, "new_password": "NewPass@1234", "confirm_password": "NewPass@1234"})
     assert rp.status_code == 200
     assert client.post("/api/login", json={"email": "shopuser@test.com", "password": "NewPass@1234"}).status_code == 200
+
+
+def test_titanium_packages_checkout_context_and_safety_assessment(client, app):
+    # Verify 4 service packages with inclusions
+    svcs = client.get("/api/services").get_json()["data"]
+    pkgs = [s for s in svcs if s.get("is_package")]
+    assert len(pkgs) == 4
+    assert all(len(p.get("inclusions") or []) >= 5 for p in pkgs)
+
+    # Verify Langar Houz vs Uppal location distance ordering
+    lh = client.get("/api/garages?lat=17.3728&lng=78.4197&max_distance=10").get_json()["data"]
+    assert len(lh) >= 1
+    assert "Langar Houz" in lh[0]["name"]
+
+    up = client.get("/api/garages?lat=17.4058&lng=78.5591&max_distance=10").get_json()["data"]
+    assert len(up) >= 1
+    assert "Uppal" in up[0]["name"]
+
+    # Register customer, create COD order, verify unpaid pro-forma PDF & payment context
+    _register_and_login(client, "PayTest", "paytest@test.com", "9876500088", "Pass@1234", "customer")
+    shops = client.get("/api/shops").get_json()["data"]
+    prod = client.get(f"/api/shops/{shops[0]['seller_id']}").get_json()["data"]["products"][0]
+    assert client.post("/api/cart", json={"product_id": prod["id"], "quantity": 1}).status_code == 200
+    ord_res = client.post("/api/orders", json={
+        "payment_method": "cod",
+        "shipping_address": {"name": "PayTest", "phone": "9876500088", "line1": "Langar Houz", "city": "Hyderabad", "pincode": "500008"},
+    })
+    assert ord_res.status_code == 201
+    oid = ord_res.get_json()["data"]["id"]
+
+    ctx = client.get(f"/api/payments/context?entity_type=order&entity_id={oid}")
+    assert ctx.status_code == 200
+    assert ctx.get_json()["data"]["total_amount"] > 0
+
+    pdf_unpaid = client.get(f"/api/orders/{oid}/invoice")
+    assert pdf_unpaid.status_code == 200
+    assert pdf_unpaid.mimetype == "application/pdf"
+    assert len(pdf_unpaid.data) > 500
+
+    # AI damage safety assessment RED on critical flags + PDF report
+    img = np.zeros((200, 300, 3), dtype=np.uint8)
+    _, buf = cv2.imencode(".jpg", img)
+    dmg = client.post("/api/damage/analyze", data={
+        "damaged_component": "front_collision",
+        "safety_flags": "airbags,fluid_leak",
+        "images": (io.BytesIO(buf.tobytes()), "front.jpg"),
+    }, content_type="multipart/form-data")
+    assert dmg.status_code == 200
+    d_json = dmg.get_json()["data"]
+    assert d_json["safety_level"] == "RED"
+    assert d_json["estimated_cost_max"] > 0
+
+    dmg_pdf = client.get(f"/api/damage/reports/{d_json['id']}/pdf")
+    assert dmg_pdf.status_code == 200
+    assert dmg_pdf.mimetype == "application/pdf"

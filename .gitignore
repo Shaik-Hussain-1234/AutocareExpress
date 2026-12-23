@@ -1,14 +1,48 @@
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials.json
+service_account*.json
+
+# Virtual Environments
+venv/
+.venv/
+env/
+
+# Python Bytecode & Caches
 __pycache__/
 *.pyc
 *.pyo
-venv/
-.env
-database.db
-test_database.db
-logs/
-static/uploads/*
-!static/uploads/.gitkeep
+*.pyd
+.pytest_cache/
+.coverage
+htmlcov/
 *.egg-info/
 dist/
 build/
+
+# Databases & Backups (Never commit customer/local databases)
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.bak
+instance/
+
+# Private Runtime Storage & Logs
+logs/
+*.log
+private_storage/
+static/uploads/*
+!static/uploads/.gitkeep
+
+# IDE & OS
+.vscode/
+.idea/
 .DS_Store
+Thumbs.db
+node_modules/

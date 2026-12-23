@@ -80,6 +80,16 @@ def create_app(config_name: str = None) -> Flask:
             return jsonify({"success": False, "message": "Internal server error"}), 500
         return render_template("500.html"), 500
 
+    if not app.config.get("TESTING"):
+        with app.app_context():
+            try:
+                db.create_all()
+                from scripts.seed_and_migrate import ensure_schema_columns, seed_reference_catalogs
+                ensure_schema_columns()
+                seed_reference_catalogs()
+            except Exception as exc:
+                app.logger.warning(f"Startup DB init skipped: {exc}")
+
     return app
 
 

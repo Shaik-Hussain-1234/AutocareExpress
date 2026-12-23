@@ -1,83 +1,199 @@
 {% extends "base.html" %}
-{% block title %}Payment & Invoice Checkout - AutoCare Express{% endblock %}
+{% block title %}Secure Checkout – AutoCare Express{% endblock %}
 {% block content %}
 <div class="page-banner">
   <div class="container">
-    <h2 class="fw-bold mb-1"><i class="fas fa-credit-card me-2 text-info"></i>Secure Payment Checkout</h2>
-    <p class="mb-0 text-white-50">Razorpay Test Mode & Offline Garage / COD Settlement with Instant PDF Invoice</p>
+    <h2 class="fw-bold mb-1">Secure Checkout</h2>
+    <p class="mb-0 text-secondary">Verify your order summary and complete payment with Razorpay or eligible offline settlement</p>
   </div>
 </div>
 
 <div class="container py-4">
-  <div class="ac-card mx-auto" style="max-width:600px">
-    <div class="alert alert-info small mb-3"><i class="fas fa-flask me-1"></i> <strong>Sandbox Test Mode:</strong> Transactions on this page are clearly labelled as Test Payments and verified server-side.</div>
-    <div id="alertBox"></div>
-    <div id="paySummary" class="mb-3">Initializing payment intent...</div>
-    <div class="mb-3">
-      <label class="form-label small fw-semibold">Select Payment Mode</label>
-      <select class="form-select" id="payMethodSel" onchange="initIntent()">
-        <option value="razorpay">Razorpay Test Mode (UPI / Card / NetBanking)</option>
-        <option value="upi">UPI (Test Mode)</option>
-        <option value="card">Debit / Credit Card (Test Mode)</option>
-        <option value="pay_at_garage">Pay at Garage / Cash</option>
-      </select>
+  <div id="alertBox"></div>
+  <div class="row g-4">
+    <!-- Left: Payment Methods & Merchant Info -->
+    <div class="col-lg-7">
+      <div class="ac-card mb-4">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h5 class="fw-bold mb-0">1. Merchant &amp; Customer Details</h5>
+          <span class="badge bg-dark" id="checkoutRefBadge">--</span>
+        </div>
+        <div id="checkoutDetails" class="small text-muted">Loading checkout details...</div>
+      </div>
+
+      <div class="ac-card">
+        <h5 class="fw-bold mb-3">2. Choose Payment Method</h5>
+        <div id="rzpNotice" class="mb-3"></div>
+
+        <div class="d-grid gap-2" id="payMethodsGrid">
+          <label class="ac-card p-3 cursor-pointer d-flex align-items-center justify-content-between">
+            <div class="d-flex align-items-center gap-3">
+              <input class="form-check-input mt-0" type="radio" name="payOpt" value="upi" checked>
+              <div><strong>UPI (Google Pay, PhonePe, Paytm, BHIM)</strong><div class="small text-muted">Instant UPI payment via Razorpay Checkout</div></div>
+            </div>
+            <i class="fas fa-mobile-alt text-primary fs-5"></i>
+          </label>
+          <label class="ac-card p-3 cursor-pointer d-flex align-items-center justify-content-between">
+            <div class="d-flex align-items-center gap-3">
+              <input class="form-check-input mt-0" type="radio" name="payOpt" value="card">
+              <div><strong>Credit / Debit Card</strong><div class="small text-muted">Visa, Mastercard, RuPay via Razorpay hosted checkout</div></div>
+            </div>
+            <i class="fas fa-credit-card text-primary fs-5"></i>
+          </label>
+          <label class="ac-card p-3 cursor-pointer d-flex align-items-center justify-content-between">
+            <div class="d-flex align-items-center gap-3">
+              <input class="form-check-input mt-0" type="radio" name="payOpt" value="netbanking">
+              <div><strong>Net Banking &amp; Wallets</strong><div class="small text-muted">All major Indian banks</div></div>
+            </div>
+            <i class="fas fa-university text-primary fs-5"></i>
+          </label>
+          <label class="ac-card p-3 cursor-pointer d-flex align-items-center justify-content-between" id="offlineOptCard">
+            <div class="d-flex align-items-center gap-3">
+              <input class="form-check-input mt-0" type="radio" name="payOpt" value="cod">
+              <div><strong id="offlineOptTitle">Cash on Delivery / Pay at Garage</strong><div class="small text-muted">Pay upon delivery or at the workshop</div></div>
+            </div>
+            <i class="fas fa-hand-holding-usd text-success fs-5"></i>
+          </label>
+        </div>
+      </div>
     </div>
-    <button class="btn btn-primary w-100 rounded-pill py-2 fw-bold" id="confirmPayBtn" onclick="confirmPayment()" disabled>Confirm Test Payment</button>
-    <div id="payDoneBox" class="mt-3 text-center" style="display:none"></div>
+
+    <!-- Right: Order Summary -->
+    <div class="col-lg-5">
+      <div class="ac-card sticky-top" style="top:84px">
+        <h5 class="fw-bold mb-3">Order Summary</h5>
+        <div id="checkoutItems" class="small mb-3"></div>
+        <div id="checkoutTotals" class="small border-top pt-3 mb-4"></div>
+        <button class="btn btn-primary w-100 fw-bold" id="payNowBtn" onclick="startCheckout()" disabled>Pay Now</button>
+        <div id="payDoneBox" class="mt-3" style="display:none"></div>
+      </div>
+    </div>
   </div>
 </div>
 {% endblock %}
 
 {% block scripts %}
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 <script>
 const qs = new URLSearchParams(location.search);
 const ENTITY_TYPE = qs.get('entity_type') || 'order';
 const ENTITY_ID = Number(qs.get('entity_id') || 0);
-let currentIntent = null;
+let ctxData = null;
 
-async function initIntent() {
+async function loadCheckout() {
   if (!ENTITY_ID) {
-    document.getElementById('paySummary').innerHTML = '<div class="text-danger">No order, booking, or towing ID specified.</div>';
+    showAlert('No order, service booking, or towing ID was provided in the URL.', 'error');
     return;
   }
-  const res = await api('/api/payments/create-intent', {
+  const res = await fetchJSON(`/api/payments/context?entity_type=${encodeURIComponent(ENTITY_TYPE)}&entity_id=${ENTITY_ID}`);
+  if (!res.success) {
+    showAlert(res.message || 'Could not load checkout details', 'error');
+    return;
+  }
+  ctxData = res.data;
+  document.getElementById('checkoutRefBadge').textContent = ctxData.reference_code;
+  document.getElementById('checkoutDetails').innerHTML = `
+    <div><strong>Merchant / Workshop:</strong> ${esc(ctxData.merchant_name)}</div>
+    <div><strong>Address:</strong> ${esc(ctxData.merchant_address || 'N/A')}</div>
+    <div class="mt-2"><strong>Customer:</strong> ${esc(ctxData.customer.name)} (${esc(ctxData.customer.email)})</div>
+  `;
+  document.getElementById('offlineOptTitle').textContent = ctxData.offline_label || 'Cash on Delivery / Pay at Garage';
+
+  if (!ctxData.razorpay_configured) {
+    document.getElementById('rzpNotice').innerHTML = `
+      <div class="alert alert-warning small mb-0">
+        <strong>Razorpay Test Credentials Not Configured:</strong> Set <code>RAZORPAY_KEY_ID</code> and <code>RAZORPAY_KEY_SECRET</code> in <code>.env</code> for live hosted Razorpay Checkout, or select <strong>${esc(ctxData.offline_label)}</strong> below.
+      </div>`;
+  } else {
+    document.getElementById('rzpNotice').innerHTML = `<div class="alert alert-info small mb-0"><strong>Razorpay Test Mode Active:</strong> Payments are processed via Razorpay Sandbox Checkout.</div>`;
+  }
+
+  document.getElementById('checkoutItems').innerHTML = (ctxData.items || []).map(it =>
+    `<div class="d-flex justify-content-between py-1 border-bottom"><span>${esc(it.name)} × ${it.quantity}</span><strong>${fmtINR(it.line_total)}</strong></div>`
+  ).join('');
+
+  document.getElementById('checkoutTotals').innerHTML = `
+    <div class="d-flex justify-content-between mb-1"><span>Subtotal</span><span>${fmtINR(ctxData.subtotal)}</span></div>
+    <div class="d-flex justify-content-between mb-1"><span>GST</span><span>${fmtINR(ctxData.tax_amount)}</span></div>
+    ${ctxData.shipping_fee ? `<div class="d-flex justify-content-between mb-1"><span>Delivery</span><span>${fmtINR(ctxData.shipping_fee)}</span></div>` : ''}
+    ${ctxData.discount_amount ? `<div class="d-flex justify-content-between text-success mb-1"><span>Discount</span><span>-${fmtINR(ctxData.discount_amount)}</span></div>` : ''}
+    <div class="d-flex justify-content-between fs-5 fw-bold mt-2 pt-2 border-top"><span>Total Payable</span><span class="text-primary">${fmtINR(ctxData.total_amount)}</span></div>
+  `;
+  document.getElementById('payNowBtn').disabled = false;
+}
+
+async function startCheckout() {
+  if (!ctxData) return;
+  const method = document.querySelector('input[name="payOpt"]:checked')?.value || 'upi';
+  const btn = document.getElementById('payNowBtn');
+  btn.disabled = true;
+
+  const intentRes = await api('/api/payments/create-intent', {
     entity_type: ENTITY_TYPE,
     entity_id: ENTITY_ID,
-    method: val('payMethodSel'),
+    method: method,
   }, 'POST');
-  if (!res.success) {
-    document.getElementById('paySummary').innerHTML = `<div class="text-danger">${esc(res.message)}</div>`;
+
+  if (!intentRes.success) {
+    btn.disabled = false;
+    return showAlert(intentRes.message || 'Could not initialize payment', 'error');
+  }
+  const intent = intentRes.data;
+
+  if (method === 'cod') {
+    await verifyOnServer(intent.payment_id, {});
     return;
   }
-  currentIntent = res.data;
-  document.getElementById('paySummary').innerHTML = `
-    <div class="p-3 border rounded">
-      <div class="d-flex justify-content-between mb-1"><span>Payment Reference:</span><strong class="font-monospace">${esc(currentIntent.payment_ref)}</strong></div>
-      <div class="d-flex justify-content-between mb-1"><span>Target:</span><strong class="text-uppercase">${esc(ENTITY_TYPE)} #${ENTITY_ID}</strong></div>
-      <div class="d-flex justify-content-between fs-5 fw-bold mt-2 pt-2 border-top"><span>Amount Payable:</span><span class="text-primary">${fmtINR(currentIntent.amount)}</span></div>
-    </div>
-  `;
-  document.getElementById('confirmPayBtn').disabled = false;
+
+  if (!intent.razorpay_configured || !window.Razorpay) {
+    btn.disabled = false;
+    return showAlert('Razorpay Checkout requires RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in .env. You can still confirm using Cash on Delivery / Pay at Garage.', 'error');
+  }
+
+  const rzp = new Razorpay({
+    key: intent.key_id,
+    amount: intent.amount_paise,
+    currency: 'INR',
+    name: 'AutoCare Express',
+    description: `${ctxData.reference_code} – ${ctxData.merchant_name}`,
+    order_id: intent.gateway_order_id,
+    prefill: { name: ctxData.customer.name, email: ctxData.customer.email, contact: ctxData.customer.phone },
+    handler: async function (resp) {
+      await verifyOnServer(intent.payment_id, resp);
+    },
+    modal: {
+      ondismiss: function () {
+        btn.disabled = false;
+        showAlert('Payment window closed. You can retry anytime.', 'info');
+      }
+    }
+  });
+  rzp.open();
 }
 
-async function confirmPayment() {
-  if (!currentIntent) return;
-  const res = await api('/api/payments/verify', {
-    payment_id: currentIntent.payment_id,
-    razorpay_order_id: currentIntent.gateway_order_id,
+async function verifyOnServer(paymentId, rzpResp) {
+  const ver = await api('/api/payments/verify', {
+    payment_id: paymentId,
+    razorpay_order_id: rzpResp.razorpay_order_id || '',
+    razorpay_payment_id: rzpResp.razorpay_payment_id || '',
+    razorpay_signature: rzpResp.razorpay_signature || '',
   }, 'POST');
-  if (!res.success) return toast(res.message || 'Verification failed', 'error');
-  toast('Payment confirmed & invoice generated!', 'success');
-  document.getElementById('confirmPayBtn').style.display = 'none';
-  const invId = res.data?.invoice_id;
+  const btn = document.getElementById('payNowBtn');
+  if (!ver.success) {
+    btn.disabled = false;
+    return showAlert(ver.message || 'Payment verification failed', 'error');
+  }
+  btn.style.display = 'none';
+  const invId = ver.data?.invoice_id;
   document.getElementById('payDoneBox').style.display = 'block';
   document.getElementById('payDoneBox').innerHTML = `
-    <div class="alert alert-success">Payment Confirmed (Test Mode)</div>
-    ${invId ? `<a href="/api/invoices/${invId}/pdf" class="btn btn-outline-danger rounded-pill me-2"><i class="fas fa-file-pdf me-1"></i> Download PDF Invoice</a>` : ''}
-    <a href="/dashboard" class="btn btn-primary rounded-pill">Go to Dashboard</a>
-  `;
+    <div class="alert alert-success small">${esc(ver.message)}</div>
+    <div class="d-grid gap-2">
+      ${invId ? `<a href="/api/invoices/${invId}/pdf" class="btn btn-outline-danger"><i class="fas fa-file-pdf me-1"></i>Download PDF Invoice</a>` : ''}
+      <a href="/orders" class="btn btn-primary">View Orders / Tracking</a>
+    </div>`;
 }
 
-initIntent();
+loadCheckout();
 </script>
 {% endblock %}

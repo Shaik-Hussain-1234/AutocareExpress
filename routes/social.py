@@ -79,7 +79,42 @@ def api_list_garages():
         out.sort(key=lambda x: float(x.get("rating_avg") or 0), reverse=True)
     elif lat is not None and lng is not None:
         out.sort(key=lambda x: x.get("distance_km") if x.get("distance_km") is not None else 9999)
-    return jsonify({"success": True, "data": out})
+
+    external = []
+    if request.args.get("include_external") == "true" and lat is not None and lng is not None:
+        radius_m = int(min(50000, max(2000, (max_dist or 10) * 1000)))
+        brand_filter = sanitize(request.args.get("brand", "")).lower()
+        try:
+            ov_q = f'[out:json][timeout:6];(node["shop"="car_repair"](around:{radius_m},{lat},{lng});node["shop"="car"](around:{radius_m},{lat},{lng}););out 10;'
+            ov_r = requests.post("https://overpass-api.de/api/interpreter", data={"data": ov_q}, timeout=6)
+            if ov_r.status_code == 200:
+                for el in (ov_r.json().get("elements") or [])[:10]:
+                    tags = el.get("tags") or {}
+                    name = tags.get("name")
+                    if not name:
+                        continue
+                    if brand_filter and brand_filter not in name.lower() and brand_filter not in (tags.get("brand") or "").lower():
+                        continue
+                    dist = haversine_km(lat, lng, el["lat"], el["lon"])
+                    is_showroom = tags.get("shop") == "car"
+                    external.append({
+                        "id": f"ext_{el['id']}",
+                        "name": name,
+                        "address": tags.get("addr:street") or tags.get("addr:full") or "External Map Listing",
+                        "city": tags.get("addr:city") or "",
+                        "lat": el["lat"],
+                        "lng": el["lon"],
+                        "distance_km": dist,
+                        "phone": tags.get("phone") or tags.get("contact:phone") or "",
+                        "website": tags.get("website") or "",
+                        "is_registered": False,
+                        "is_verified": False,
+                        "category_label": "Dealership / Showroom" if is_showroom else "External Workshop",
+                    })
+        except Exception:
+            pass
+
+    return jsonify({"success": True, "data": out, "external": external})
 
 
 @social_bp.route("/api/garages/<int:gid>/directions", methods=["GET"])

@@ -16,6 +16,7 @@ from services.maintenance_engine import (
     get_ml_metadata,
     run_ml_prediction_for_vehicle,
 )
+from services.pdf_service import build_damage_assessment_pdf
 from services.storage_service import save_public_image
 
 ai_bp = Blueprint("ai", __name__)
@@ -94,6 +95,17 @@ def api_damage_model_info():
     return jsonify({"success": True, "data": get_damage_model_info()})
 
 
+REPAIR_COST_TABLE = {
+    "minor_scratch": (500, 2500, "Touch-up & polishing"),
+    "small_dent": (1000, 4000, "Paintless dent pulling & refinishing"),
+    "bumper_damage": (2000, 12000, "Bumper repair or replacement"),
+    "headlight_broken": (2500, 18000, "Headlight assembly replacement & alignment"),
+    "bonnet_damage": (3000, 12000, "Bonnet denting & booth painting"),
+    "windshield_crack": (4000, 22000, "Windshield glass replacement & sealing"),
+    "front_collision": (8000, 45000, "Comprehensive front-end mechanical & body inspection"),
+}
+
+
 @ai_bp.route("/api/damage/analyze", methods=["POST"])
 @login_required
 def api_analyze_damage():
@@ -105,23 +117,26 @@ def api_analyze_damage():
         return jsonify({"success": False, "message": "Please upload or capture at least one vehicle photo"}), 400
 
     vehicle_id = request.form.get("vehicle_id", type=int)
+    v = None
     if vehicle_id:
         v = Vehicle.query.filter_by(id=vehicle_id, user_id=session["user_id"], is_active=True).first()
         if not v:
             vehicle_id = None
 
+    reported_part = sanitize(request.form.get("damaged_component", "")).lower()
+    safety_flags = [s.strip().lower() for s in request.form.get("safety_flags", "").split(",") if s.strip()]
+    critical_flags = {"fluid_leak", "smoke_fire", "airbags", "wheel_displaced", "steering_abnormal", "brakes_abnormal", "front_damage", "ev_battery_impact", "not_starting"}
+    has_critical = bool(set(safety_flags) & critical_flags) or reported_part == "front_collision"
+
     lat = request.form.get("lat", type=float)
     lng = request.form.get("lng", type=float)
     garages = Garage.query.filter_by(is_active=True, is_available=True).all()
-    rec_garage = None
-    if garages:
-        if lat is not None and lng is not None:
-            rec_garage = sorted(garages, key=lambda g: haversine_km(lat, lng, g.lat or lat, g.lng or lng))[0]
-        else:
-            rec_garage = garages[0]
+    if lat is not None and lng is not None:
+        garages = sorted(garages, key=lambda g: haversine_km(lat, lng, g.lat or lat, g.lng or lng))
+    rec_garage = garages[0] if garages else None
 
     reports_out = []
-    for f in files[:4]:
+    for f in files[:6]:
         try:
             rel_orig = save_public_image(f, subdir="damage", max_mb=10)
         except ValueError as exc:
@@ -137,13 +152,31 @@ def api_analyze_damage():
         except Exception as exc:
             return jsonify({"success": False, "message": f"Damage CV processing error: {exc}"}), 500
 
+        cmin = res["estimated_cost_min"]
+        cmax = res["estimated_cost_max"]
+        cost_note = None
+        if cmax == 0 and reported_part in REPAIR_COST_TABLE:
+            cmin, cmax, cost_note = REPAIR_COST_TABLE[reported_part]
+        elif cmax == 0:
+            cost_note = "Inspection required for an accurate repair estimate."
+
+        if has_critical or res["overall_severity"] == "severe":
+            safety_level = "RED"
+            safety_msg = "Potentially unsafe vehicle condition. Do not drive the vehicle until professionally inspected."
+        elif not res["is_confident"] or safety_flags:
+            safety_level = "AMBER"
+            safety_msg = "Vehicle roadworthiness cannot be confirmed. Arrange a professional inspection before driving."
+        else:
+            safety_level = "GREEN"
+            safety_msg = "No critical exterior damage was identified in the supplied images. This is not a confirmation that the vehicle is safe to drive."
+
         rep = DamageDetectionReport(
             user_id=session["user_id"], vehicle_id=vehicle_id,
             original_image_path=f"/{rel_orig}", annotated_image_path=res["annotated_image_path"],
             model_version=res["model_version"], is_confident=bool(res["is_confident"]),
             detections_json=json.dumps(res["detections"]), overall_severity=res["overall_severity"],
-            estimated_cost_min=Decimal(str(res["estimated_cost_min"])),
-            estimated_cost_max=Decimal(str(res["estimated_cost_max"])),
+            estimated_cost_min=Decimal(str(cmin)),
+            estimated_cost_max=Decimal(str(cmax)),
             recommended_garage_id=rec_garage.id if rec_garage else None,
             disclaimer=res["disclaimer"],
         )
@@ -151,11 +184,27 @@ def api_analyze_damage():
         db.session.flush()
         d = rep.to_dict()
         d["recommended_garage"] = rec_garage.to_dict() if rec_garage else None
+        d["nearby_workshops"] = [{**g.to_dict(), "distance_km": haversine_km(lat, lng, g.lat, g.lng) if (lat is not None and lng is not None and g.lat and g.lng) else None} for g in garages[:4]]
+        d["safety_level"] = safety_level
+        d["safety_message"] = safety_msg
+        d["cost_note"] = cost_note
         reports_out.append(d)
 
     db.session.commit()
     log_audit("damage_analysis_run", "damage_report", reports_out[0]["id"], {"count": len(reports_out)})
     return jsonify({"success": True, "data": reports_out[0] if len(reports_out) == 1 else reports_out, "reports": reports_out})
+
+
+@ai_bp.route("/api/damage/reports/<int:rid>/pdf", methods=["GET"])
+@login_required
+def api_download_damage_pdf(rid):
+    rep = DamageDetectionReport.query.filter_by(id=rid, user_id=session["user_id"]).first()
+    if not rep:
+        return jsonify({"success": False, "message": "Report not found"}), 404
+    v = db.session.get(Vehicle, rep.vehicle_id) if rep.vehicle_id else None
+    v_label = f"{v.brand} {v.model} ({v.reg_number})" if v else "Customer Vehicle"
+    buf = build_damage_assessment_pdf(rep, v_label)
+    return send_file(buf, mimetype="application/pdf", as_attachment=True, download_name=f"AutoCare_Damage_Report_{rid}.pdf")
 
 
 @ai_bp.route("/api/damage/reports/my", methods=["GET"])

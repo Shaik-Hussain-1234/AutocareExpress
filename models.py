@@ -484,14 +484,28 @@ class ServiceCatalog(db.Model):
     duration_mins = db.Column(db.Integer, default=60)
     tax_rate = db.Column(db.Numeric(5, 2), default=Decimal("18.00"))
     icon = db.Column(db.String(50), default="fa-wrench")
+    is_package = db.Column(db.Boolean, default=False)
+    inclusions_json = db.Column(db.Text, default="[]")
+    exclusions_json = db.Column(db.Text, default="[]")
+    warranty_info = db.Column(db.String(120), nullable=True)
     is_active = db.Column(db.Boolean, default=True)
 
     def to_dict(self):
+        try:
+            inc = json.loads(self.inclusions_json or "[]")
+        except Exception:
+            inc = []
+        try:
+            exc = json.loads(self.exclusions_json or "[]")
+        except Exception:
+            exc = []
         return {
             "id": self.id, "name": self.name, "slug": self.slug, "category": self.category,
             "description": self.description, "base_price": float(self.base_price),
             "duration_mins": self.duration_mins, "estimated_duration": f"{self.duration_mins} mins",
             "tax_rate": float(self.tax_rate), "icon": self.icon,
+            "is_package": bool(self.is_package), "inclusions": inc, "exclusions": exc,
+            "warranty_info": self.warranty_info or "1 month / 1,000 km service warranty",
         }
 
 

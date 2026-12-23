@@ -1,49 +1,73 @@
 import os
+from datetime import timedelta
 from dotenv import load_dotenv
 
 load_dotenv()
 
+BASE_DIR = os.path.abspath(os.path.dirname(__file__))
+
+
 class BaseConfig:
-    SECRET_KEY = os.getenv("SECRET_KEY", "autocare-secret-key-change-in-production-2024")
-    DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///database.db")
-    UPLOAD_FOLDER = os.path.join(os.path.dirname(__file__), "static", "uploads")
-    MAX_CONTENT_LENGTH = 10 * 1024 * 1024  # 10MB
-    SESSION_PERMANENT = False
+    SECRET_KEY = os.getenv("SECRET_KEY", "autocare-express-dev-secret-change-in-prod")
+    SQLALCHEMY_TRACK_MODIFICATIONS = False
+    SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True}
+    WTF_CSRF_TIME_LIMIT = 7200
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
+    PERMANENT_SESSION_LIFETIME = timedelta(days=7)
+    MAX_CONTENT_LENGTH = 16 * 1024 * 1024
 
-    # Email (SMTP)
-    MAIL_SERVER   = os.getenv("MAIL_SERVER", "smtp.gmail.com")
-    MAIL_PORT     = int(os.getenv("MAIL_PORT", "587"))
+    UPLOAD_FOLDER = os.path.join(BASE_DIR, "static", "uploads")
+    PRIVATE_STORAGE_DIR = os.path.join(BASE_DIR, "private_storage")
+
+    RAZORPAY_KEY_ID = os.getenv("RAZORPAY_KEY_ID", "")
+    RAZORPAY_KEY_SECRET = os.getenv("RAZORPAY_KEY_SECRET", "")
+    RAZORPAY_WEBHOOK_SECRET = os.getenv("RAZORPAY_WEBHOOK_SECRET", "")
+
+    SHIPROCKET_EMAIL = os.getenv("SHIPROCKET_EMAIL", "")
+    SHIPROCKET_PASSWORD = os.getenv("SHIPROCKET_PASSWORD", "")
+    SHIPROCKET_WEBHOOK_TOKEN = os.getenv("SHIPROCKET_WEBHOOK_TOKEN", "")
+
+    GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+    OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "")
+    OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.1")
+
+    MAIL_SERVER = os.getenv("MAIL_SERVER", "")
+    MAIL_PORT = int(os.getenv("MAIL_PORT", 587))
     MAIL_USERNAME = os.getenv("MAIL_USERNAME", "")
     MAIL_PASSWORD = os.getenv("MAIL_PASSWORD", "")
-    MAIL_FROM     = os.getenv("MAIL_FROM", "noreply@autocare.in")
+    MAIL_SENDER = os.getenv("MAIL_SENDER", "noreply@autocare-express.in")
 
-    # SMS (Twilio)
-    TWILIO_SID   = os.getenv("TWILIO_SID", "")
-    TWILIO_TOKEN = os.getenv("TWILIO_TOKEN", "")
-    TWILIO_FROM  = os.getenv("TWILIO_FROM", "")
-
-    # Notification mode
-    NOTIFICATION_DEV_MODE = os.getenv("NOTIFICATION_DEV_MODE", "true")
-
-    # APScheduler
-    SCHEDULER_ENABLED = os.getenv("SCHEDULER_ENABLED", "true").lower() == "true"
+    SCHEDULER_ENABLED = os.getenv("SCHEDULER_ENABLED", "false").lower() == "true"
+    DEBUG = False
+    TESTING = False
 
 
 class DevelopmentConfig(BaseConfig):
     DEBUG = True
-    TESTING = False
+    SQLALCHEMY_DATABASE_URI = os.getenv(
+        "DATABASE_URL", f"sqlite:///{os.path.join(BASE_DIR, 'autocare.db')}"
+    )
+
+
+class TestingConfig(BaseConfig):
+    TESTING = True
+    WTF_CSRF_ENABLED = False
+    RATELIMIT_ENABLED = False
+    SQLALCHEMY_DATABASE_URI = f"sqlite:///{os.path.join(BASE_DIR, 'test_autocare.db')}"
 
 
 class ProductionConfig(BaseConfig):
     DEBUG = False
-    TESTING = False
-    SESSION_COOKIE_SECURE = True
+    SESSION_COOKIE_SECURE = os.getenv("SESSION_COOKIE_SECURE", "true").lower() == "true"
+    SQLALCHEMY_DATABASE_URI = os.getenv(
+        "DATABASE_URL", f"sqlite:///{os.path.join(BASE_DIR, 'autocare.db')}"
+    )
 
 
 config = {
     "development": DevelopmentConfig,
-    "production":  ProductionConfig,
-    "default":     DevelopmentConfig,
+    "testing": TestingConfig,
+    "production": ProductionConfig,
+    "default": DevelopmentConfig,
 }

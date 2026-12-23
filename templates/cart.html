@@ -1,63 +1,132 @@
 {% extends "base.html" %}
-{% block title %}Shopping Cart - AutoCare Express{% endblock %}
+{% block title %}Shopping Cart & Checkout - AutoCare Express{% endblock %}
 {% block content %}
-<div class="page-header"><h1><i class="fas fa-shopping-cart"></i> Shopping Cart</h1></div>
-<div class="container">
+<div class="page-banner">
+  <div class="container">
+    <h2 class="fw-bold mb-1"><i class="fas fa-shopping-cart me-2 text-info"></i>Shopping Cart & Checkout</h2>
+    <p class="mb-0 text-white-50">Review spare parts, apply discount coupons, select shipping address, and proceed to payment</p>
+  </div>
+</div>
+
+<div class="container py-4">
   <div id="alertBox"></div>
-  <div class="cart-layout" id="cartLayout">
-    <div class="loading-spinner"><i class="fas fa-spinner fa-spin"></i> Loading cart...</div>
+  <div class="row g-4">
+    <div class="col-lg-8">
+      <div class="ac-card" id="cartItemsBox">
+        <div class="text-center py-4 text-muted"><i class="fas fa-spinner fa-spin me-2"></i>Loading cart...</div>
+      </div>
+    </div>
+
+    <div class="col-lg-4">
+      <div class="ac-card">
+        <h5 class="fw-bold mb-3">Order Summary</h5>
+        <div class="input-group input-group-sm mb-3">
+          <input class="form-control" id="couponCode" placeholder="Coupon code (e.g. AUTOCARE10)">
+          <button class="btn btn-outline-primary" onclick="loadCart()">Apply</button>
+        </div>
+        <div id="cartTotals" class="small mb-3"></div>
+
+        <hr>
+        <h6 class="fw-bold mb-2">Delivery Details</h6>
+        <div class="mb-2"><input class="form-control form-control-sm" id="shipName" placeholder="Recipient Name" required></div>
+        <div class="mb-2"><input class="form-control form-control-sm" id="shipPhone" placeholder="Mobile Number" required></div>
+        <div class="mb-2"><input class="form-control form-control-sm" id="shipLine1" placeholder="Street / Flat / Landmark" required></div>
+        <div class="row g-2 mb-3">
+          <div class="col-6"><input class="form-control form-control-sm" id="shipCity" placeholder="City" required></div>
+          <div class="col-6"><input class="form-control form-control-sm" id="shipPin" placeholder="Pincode" required></div>
+        </div>
+
+        <label class="form-label small fw-semibold">Payment Method</label>
+        <select class="form-select form-select-sm mb-3" id="payMethod">
+          <option value="razorpay">Razorpay Test Mode (UPI / Card / NetBanking)</option>
+          <option value="cod">Cash on Delivery (COD)</option>
+        </select>
+
+        <button class="btn btn-primary w-100 rounded-pill py-2 fw-bold" id="checkoutBtn" onclick="placeOrder()">Place Order & Proceed</button>
+      </div>
+    </div>
   </div>
 </div>
 {% endblock %}
+
 {% block scripts %}
 <script>
-async function loadCart(){
-  const res=await fetchJSON('/api/cart');
-  const el=document.getElementById('cartLayout');
-  if(!res.success){ el.innerHTML='<p class="no-results">Please <a href="/login">login</a> to view cart.</p>'; return; }
-  if(!res.data||!res.data.length){
-    el.innerHTML='<div class="empty-cart"><i class="fas fa-shopping-cart"></i><p>Your cart is empty</p><a href="/parts" class="btn btn-primary">Shop Parts</a></div>'; return;
+async function loadCart() {
+  const coupon = val('couponCode');
+  const [cRes, meRes] = await Promise.all([fetchJSON('/api/cart' + (coupon ? `?coupon=${encodeURIComponent(coupon)}` : '')), fetchJSON('/api/me')]);
+  if (meRes.logged_in && meRes.user) {
+    if (!val('shipName')) document.getElementById('shipName').value = meRes.user.name || '';
+    if (!val('shipPhone')) document.getElementById('shipPhone').value = meRes.user.phone || '';
+    if (!val('shipLine1')) document.getElementById('shipLine1').value = meRes.user.address || '';
   }
-  el.innerHTML=`
-    <div class="cart-items">
-      ${res.data.map(item=>`
-        <div class="cart-item" id="cartItem${item.id}">
-          <div class="cart-img">${item.image_path?`<img src="/${item.image_path}">`:'<i class="fas fa-cog"></i>'}</div>
-          <div class="cart-info">
-            <h3>${item.name}</h3>
-            <span class="price">₹${item.price.toLocaleString('en-IN')} each</span>
-          </div>
-          <div class="cart-qty">
-            <button onclick="changeQty(${item.id},${item.quantity-1})">−</button>
-            <span>${item.quantity}</span>
-            <button onclick="changeQty(${item.id},${item.quantity+1})">+</button>
-          </div>
-          <div class="cart-total">₹${(item.price*item.quantity).toLocaleString('en-IN')}</div>
-          <button class="cart-remove" onclick="removeItem(${item.id})"><i class="fas fa-trash"></i></button>
-        </div>
-      `).join('')}
+
+  const box = document.getElementById('cartItemsBox');
+  const d = cRes.data || {};
+  const items = d.items || [];
+  if (!items.length) {
+    box.innerHTML = '<div class="text-center py-5"><i class="fas fa-shopping-basket fa-3x text-muted mb-3"></i><h5>Your cart is empty</h5><a href="/parts" class="btn btn-primary rounded-pill mt-2">Browse Spare Parts</a></div>';
+    document.getElementById('cartTotals').innerHTML = '';
+    document.getElementById('checkoutBtn').disabled = true;
+    return;
+  }
+  document.getElementById('checkoutBtn').disabled = false;
+  box.innerHTML = items.map(it => `
+    <div class="d-flex justify-content-between align-items-center py-3 border-bottom gap-3">
+      <div>
+        <h6 class="fw-bold mb-0">${esc(it.product_name || it.name)}</h6>
+        <small class="text-muted">Unit: ${fmtINR(it.unit_price)} • GST: ${it.gst_rate || 18}%</small>
+      </div>
+      <div class="d-flex align-items-center gap-2">
+        <button class="btn btn-sm btn-outline-secondary" onclick="updateQty(${it.product_id}, ${it.quantity - 1})">-</button>
+        <span class="fw-bold px-2">${it.quantity}</span>
+        <button class="btn btn-sm btn-outline-secondary" onclick="updateQty(${it.product_id}, ${it.quantity + 1})">+</button>
+        <button class="btn btn-sm btn-outline-danger ms-2" onclick="removeItem(${it.product_id})"><i class="fas fa-trash"></i></button>
+      </div>
     </div>
-    <div class="cart-summary">
-      <h3>Order Summary</h3>
-      <div class="summary-row"><span>Subtotal</span><span>₹${res.total.toLocaleString('en-IN')}</span></div>
-      <div class="summary-row"><span>Service Tax (18%)</span><span>₹${(res.total*0.18).toLocaleString('en-IN',{maximumFractionDigits:0})}</span></div>
-      <div class="summary-row total"><span>Total</span><span>₹${(res.total*1.18).toLocaleString('en-IN',{maximumFractionDigits:0})}</span></div>
-      <a href="/payment" class="btn btn-primary btn-full"><i class="fas fa-credit-card"></i> Proceed to Payment</a>
-    </div>
+  `).join('');
+
+  document.getElementById('cartTotals').innerHTML = `
+    <div class="d-flex justify-content-between mb-1"><span>Subtotal</span><span>${fmtINR(d.subtotal)}</span></div>
+    <div class="d-flex justify-content-between mb-1"><span>Tax (Category GST)</span><span>${fmtINR(d.tax_amount)}</span></div>
+    <div class="d-flex justify-content-between mb-1"><span>Shipping</span><span>${fmtINR(d.shipping_fee || 0)}</span></div>
+    ${d.discount_amount ? `<div class="d-flex justify-content-between text-success mb-1"><span>Discount</span><span>-${fmtINR(d.discount_amount)}</span></div>` : ''}
+    <div class="d-flex justify-content-between fw-bold fs-5 border-top pt-2 mt-2"><span>Total</span><span class="text-primary">${fmtINR(d.total_amount)}</span></div>
   `;
 }
 
-async function changeQty(id,qty){
-  const res=await api(`/api/cart/${id}`,{quantity:qty},'PUT');
-  if(res.success){ loadCart(); updateCartBadge(); }
+async function updateQty(pid, qty) {
+  if (qty <= 0) return removeItem(pid);
+  const res = await api('/api/cart', { product_id: pid, quantity: qty }, 'PUT');
+  if (!res.success) toast(res.message || 'Could not update quantity', 'error');
+  loadCart();
 }
 
-async function removeItem(id){
-  const res=await fetchJSON(`/api/cart/${id}`,'DELETE');
-  if(res.success){ loadCart(); updateCartBadge(); }
-  else showAlert(res.message,'error');
+async function removeItem(pid) {
+  await api(`/api/cart/${pid}`, null, 'DELETE');
+  loadCart();
 }
 
-document.addEventListener('DOMContentLoaded',loadCart);
+async function placeOrder() {
+  if (!val('shipName') || !val('shipLine1') || !val('shipCity') || !val('shipPin')) {
+    return toast('Please fill in all delivery address fields.', 'error');
+  }
+  const payload = {
+    coupon_code: val('couponCode'),
+    payment_method: val('payMethod'),
+    shipping_address: { name: val('shipName'), phone: val('shipPhone'), line1: val('shipLine1'), city: val('shipCity'), pincode: val('shipPin') },
+    billing_address: { name: val('shipName'), phone: val('shipPhone'), line1: val('shipLine1'), city: val('shipCity'), pincode: val('shipPin') },
+  };
+  const res = await api('/api/orders', payload, 'POST');
+  if (!res.success) return toast(res.message || 'Order failed', 'error');
+  const order = res.data;
+  toast('Order created! ' + order.order_number, 'success');
+  if (val('payMethod') === 'cod') {
+    setTimeout(() => { location.href = '/orders'; }, 800);
+  } else {
+    setTimeout(() => { location.href = `/payment?entity_type=order&entity_id=${order.id}`; }, 800);
+  }
+}
+
+loadCart();
 </script>
 {% endblock %}

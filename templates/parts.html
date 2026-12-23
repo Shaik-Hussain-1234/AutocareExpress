@@ -1,79 +1,149 @@
 {% extends "base.html" %}
-{% block title %}Spare Parts - AutoCare Express{% endblock %}
+{% block title %}Spare Parts Marketplace - AutoCare Express{% endblock %}
 {% block content %}
-<div class="page-header"><h1><i class="fas fa-cogs"></i> Spare Parts Marketplace</h1><p>Genuine quality parts at competitive prices</p></div>
-<div class="container">
-  <div class="parts-controls">
-    <div class="search-bar">
-      <i class="fas fa-search"></i>
-      <input type="text" id="partSearch" placeholder="Search parts..." oninput="debounceSearch()">
+<div class="page-banner">
+  <div class="container d-flex flex-wrap justify-content-between align-items-center gap-3">
+    <div>
+      <h2 class="fw-bold mb-1"><i class="fas fa-cogs me-2 text-info"></i>AutoCare Spare Parts Marketplace</h2>
+      <p class="mb-0 text-white-50">Verified vehicle-compatible spare parts with transparent GST pricing & real-time shipment tracking</p>
     </div>
-    <select id="partCat" onchange="loadParts(1)">
-      <option value="">All Categories</option>
-      <option value="oil">Oil & Fluids</option>
-      <option value="filter">Filters</option>
-      <option value="brakes">Brakes</option>
-      <option value="tyres">Tyres</option>
-      <option value="electrical">Electrical</option>
-      <option value="ignition">Ignition</option>
-      <option value="cooling">Cooling</option>
-      <option value="exterior">Exterior</option>
-    </select>
+    <div class="d-flex gap-2">
+      <a href="/cart" class="btn btn-primary rounded-pill px-4"><i class="fas fa-shopping-cart me-1"></i> View Cart</a>
+      <a href="/orders" class="btn btn-outline-light rounded-pill px-4"><i class="fas fa-box me-1"></i> My Orders</a>
+    </div>
   </div>
-  <div id="alertBox"></div>
-  <div class="parts-grid" id="partsGrid">
-    <div class="loading-spinner"><i class="fas fa-spinner fa-spin"></i> Loading parts...</div>
-  </div>
-  <div class="pagination" id="pagination"></div>
 </div>
-{% endblock %}
-{% block scripts %}
-<script>
-let currentPage=1, searchTimer=null;
 
-function debounceSearch(){ clearTimeout(searchTimer); searchTimer=setTimeout(()=>loadParts(1),400); }
+<div class="container py-4">
+  <div id="alertBox"></div>
 
-async function loadParts(page=1){
-  currentPage=page;
-  const search=val('partSearch'), cat=val('partCat');
-  const res=await fetchJSON(`/api/parts?page=${page}&per_page=6&search=${encodeURIComponent(search)}&category=${cat}`);
-  const grid=document.getElementById('partsGrid');
-  if(!res.data||!res.data.length){ grid.innerHTML='<p class="no-results"><i class="fas fa-box-open"></i> No parts found.</p>'; buildPagination(0,page,6); return; }
-  grid.innerHTML=res.data.map(p=>`
-    <div class="part-card">
-      <div class="part-img">${p.image_path?`<img src="/${p.image_path}" alt="${p.name}">`: '<i class="fas fa-cog"></i>'}</div>
-      <div class="part-body">
-        <span class="part-cat">${p.category}</span>
-        <h3>${p.name}</h3>
-        <p>${p.description||''}</p>
-        <div class="part-footer">
-          <span class="price">₹${p.price.toLocaleString('en-IN')}</span>
-          <span class="stock ${p.stock>0?'in-stock':'out-stock'}">${p.stock>0?`${p.stock} in stock`:'Out of stock'}</span>
+  <div class="ac-card mb-4">
+    <div class="row g-2 align-items-end">
+      <div class="col-md-3">
+        <label class="form-label small fw-semibold">Compatibility Vehicle Filter</label>
+        <select class="form-select" id="pVehicleId" onchange="loadParts(1)">
+          <option value="">All Vehicles</option>
+        </select>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label small fw-semibold">Search Name / OEM Part #</label>
+        <input class="form-control" id="pSearch" placeholder="Filter, Brake Pad, Bosch..." oninput="debounceSearch()">
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Category</label>
+        <select class="form-select" id="pCat" onchange="loadParts(1)">
+          <option value="">All Categories</option>
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Sort By</label>
+        <select class="form-select" id="pSort" onchange="loadParts(1)">
+          <option value="featured">Featured</option>
+          <option value="price_asc">Price: Low to High</option>
+          <option value="price_desc">Price: High to Low</option>
+          <option value="rating">Top Rated</option>
+        </select>
+      </div>
+      <div class="col-md-2">
+        <div class="form-check pb-2">
+          <input class="form-check-input" type="checkbox" id="pInStock" onchange="loadParts(1)">
+          <label class="form-check-label small" for="pInStock">In Stock Only</label>
         </div>
-        <button class="btn btn-primary btn-sm btn-full" onclick="addToCart(${p.id},'${p.name}')" ${p.stock<1?'disabled':''}>
-          <i class="fas fa-cart-plus"></i> Add to Cart
-        </button>
       </div>
     </div>
-  `).join('');
-  buildPagination(res.total,page,res.per_page);
+  </div>
+
+  <div class="row g-4" id="partsGrid">
+    <div class="col-12 text-center py-5 text-muted"><i class="fas fa-spinner fa-spin me-2"></i>Loading spare parts...</div>
+  </div>
+  <nav class="mt-4 d-flex justify-content-center" id="partsPagination"></nav>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let currentPage = 1, searchTimer = null;
+function debounceSearch() { clearTimeout(searchTimer); searchTimer = setTimeout(() => loadParts(1), 350); }
+
+async function initParts() {
+  const [cRes, vRes] = await Promise.all([fetchJSON('/api/parts/categories'), fetchJSON('/api/vehicles')]);
+  const cats = cRes.data || [];
+  document.getElementById('pCat').innerHTML = '<option value="">All Categories</option>' +
+    cats.map(c => `<option value="${esc(c.slug || c.name)}">${esc(c.name)}</option>`).join('');
+  const vehicles = vRes.data || [];
+  document.getElementById('pVehicleId').innerHTML = '<option value="">All Vehicles</option>' +
+    vehicles.map(v => `<option value="${v.id}">${esc(v.brand)} ${esc(v.model)} (${esc(v.reg_number)})</option>`).join('');
+
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('vehicle_id')) document.getElementById('pVehicleId').value = qs.get('vehicle_id');
+  if (qs.get('q')) document.getElementById('pSearch').value = qs.get('q');
+  loadParts(1);
 }
 
-function buildPagination(total,page,per){
-  const pages=Math.ceil(total/per);
-  const el=document.getElementById('pagination');
-  if(pages<=1){ el.innerHTML=''; return; }
-  let html='';
-  for(let i=1;i<=pages;i++) html+=`<button class="page-btn ${i===page?'active':''}" onclick="loadParts(${i})">${i}</button>`;
-  el.innerHTML=html;
+async function loadParts(page = 1) {
+  currentPage = page;
+  const params = new URLSearchParams({
+    page, per_page: 9,
+    search: val('pSearch'),
+    category: val('pCat'),
+    sort: val('pSort'),
+  });
+  if (val('pVehicleId')) params.set('vehicle_id', val('pVehicleId'));
+  if (document.getElementById('pInStock').checked) params.set('in_stock', 'true');
+
+  const res = await fetchJSON('/api/parts?' + params.toString());
+  const list = res.data || [];
+  const grid = document.getElementById('partsGrid');
+  if (!list.length) {
+    grid.innerHTML = '<div class="col-12"><div class="ac-card text-center py-5 text-muted">No spare parts matched your search filters.</div></div>';
+    return;
+  }
+  grid.innerHTML = list.map(p => {
+    const compat = p.compatibility_status;
+    const compatBadge = compat === 'Verified compatible' ? '<span class="badge bg-success mb-1">Verified Compatible</span>'
+      : compat === 'Not compatible' ? '<span class="badge bg-danger mb-1">Not Compatible</span>'
+      : compat ? `<span class="badge bg-warning text-dark mb-1">${esc(compat)}</span>` : '';
+    return `<div class="col-md-6 col-lg-4">
+      <div class="ac-card h-100 d-flex flex-column justify-content-between">
+        <div>
+          <div class="d-flex justify-content-between align-items-start mb-2">
+            <span class="badge bg-secondary text-uppercase">${esc(p.category_name || p.category || 'Part')}</span>
+            <span class="small text-warning fw-semibold"><i class="fas fa-star"></i> ${Number(p.rating_avg || 0).toFixed(1)}</span>
+          </div>
+          ${compatBadge}
+          <h5 class="fw-bold mb-1">${esc(p.name)}</h5>
+          <div class="small text-muted mb-2">${esc(p.brand || 'OEM')} • Part #: <span class="font-monospace">${esc(p.oem_part_number || 'N/A')}</span></div>
+          <p class="small text-muted mb-2">${esc((p.description || '').slice(0, 95))}</p>
+        </div>
+        <div>
+          <div class="d-flex justify-content-between align-items-baseline mb-2">
+            <div>
+              <span class="fs-5 fw-bold text-primary">${fmtINR(p.selling_price || p.price)}</span>
+              ${p.mrp && p.mrp > (p.selling_price || p.price) ? `<small class="text-muted text-decoration-line-through ms-1">${fmtINR(p.mrp)}</small>` : ''}
+            </div>
+            <span class="small ${p.stock_qty > 0 ? 'text-success' : 'text-danger'}">${p.stock_qty > 0 ? `${p.stock_qty} in stock` : 'Out of stock'}</span>
+          </div>
+          <div class="d-flex gap-2">
+            <button class="btn btn-sm btn-primary rounded-pill flex-grow-1" ${p.stock_qty <= 0 ? 'disabled' : ''} onclick="addToCart(${p.id})"><i class="fas fa-cart-plus me-1"></i> Add to Cart</button>
+            <button class="btn btn-sm btn-outline-danger rounded-pill" onclick="addToWishlist(${p.id})" title="Wishlist"><i class="fas fa-heart"></i></button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
 }
 
-async function addToCart(partId,name){
-  const res=await api('/api/cart',{part_id:partId,quantity:1});
-  showAlert(res.message,res.success?'success':'error');
-  if(res.success) updateCartBadge();
+async function addToCart(pid) {
+  const res = await api('/api/cart', { product_id: pid, quantity: 1 }, 'POST');
+  toast(res.message || (res.success ? 'Added to cart!' : 'Login required'), res.success ? 'success' : 'error');
+  if (typeof refreshNavCounts === 'function') refreshNavCounts();
 }
 
-document.addEventListener('DOMContentLoaded',()=>loadParts(1));
+async function addToWishlist(pid) {
+  const res = await api('/api/wishlist', { product_id: pid }, 'POST');
+  toast(res.message || 'Wishlist updated', res.success ? 'success' : 'error');
+}
+
+initParts();
 </script>
 {% endblock %}

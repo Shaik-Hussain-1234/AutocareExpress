@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% block title %}My Account & Settings - AutoCare Express{% endblock %}
+{% block content %}
+<div class="page-banner">
+  <div class="container">
+    <h2 class="fw-bold mb-1"><i class="fas fa-user-cog me-2 text-info"></i>My Account & Settings</h2>
+    <p class="mb-0 text-white-50">Manage your profile, saved addresses, security settings, and support tickets</p>
+  </div>
+</div>
+
+<div class="container py-4">
+  <div id="alertBox"></div>
+  <div class="row g-4">
+    <!-- Profile & Photo -->
+    <div class="col-lg-6">
+      <div class="ac-card mb-4">
+        <h5 class="fw-bold mb-3"><i class="fas fa-id-badge text-primary me-2"></i>Profile Information</h5>
+        <div class="d-flex align-items-center gap-3 mb-3">
+          <img id="accAvatar" src="/static/images/logo-mark.svg" class="rounded-circle border" style="width:72px;height:72px;object-fit:cover" alt="Profile">
+          <div>
+            <input type="file" id="accPhotoInput" class="form-control form-control-sm mb-1" accept="image/*" onchange="uploadProfilePhoto()">
+            <small class="text-muted" id="accRoleBadge">Role: --</small>
+          </div>
+        </div>
+        <form onsubmit="saveProfile(event)" class="row g-2">
+          <div class="col-md-6"><label class="form-label small">Full Name</label><input class="form-control" id="accName" required></div>
+          <div class="col-md-6"><label class="form-label small">Mobile Number</label><input class="form-control" id="accPhone"></div>
+          <div class="col-12"><label class="form-label small">Email Address</label><input class="form-control" id="accEmail" readonly></div>
+          <div class="col-12"><label class="form-label small">Default Address</label><input class="form-control" id="accAddress"></div>
+          <div class="col-12 text-end mt-2"><button class="btn btn-primary rounded-pill px-4" type="submit">Save Profile</button></div>
+        </form>
+      </div>
+
+      <div class="ac-card">
+        <h5 class="fw-bold mb-3"><i class="fas fa-lock text-primary me-2"></i>Change Password</h5>
+        <form onsubmit="changePassword(event)" class="row g-2">
+          <div class="col-12"><label class="form-label small">Current Password</label><input type="password" class="form-control" id="pwCurrent" required></div>
+          <div class="col-12"><label class="form-label small">New Password</label><input type="password" class="form-control" id="pwNew" minlength="8" required></div>
+          <div class="col-12 text-end mt-2"><button class="btn btn-outline-primary rounded-pill px-4" type="submit">Update Password</button></div>
+        </form>
+        <hr>
+        <button class="btn btn-sm btn-outline-danger rounded-pill" onclick="requestAccountDeletion()"><i class="fas fa-user-times me-1"></i> Request Account Deletion</button>
+      </div>
+    </div>
+
+    <!-- Addresses & Support -->
+    <div class="col-lg-6">
+      <div class="ac-card mb-4">
+        <h5 class="fw-bold mb-3"><i class="fas fa-map-marker-alt text-primary me-2"></i>Saved Addresses</h5>
+        <form onsubmit="addAddress(event)" class="row g-2 mb-3">
+          <div class="col-md-4"><input class="form-control form-control-sm" id="addrLabel" placeholder="Label (Home/Work)" required></div>
+          <div class="col-md-8"><input class="form-control form-control-sm" id="addrLine1" placeholder="Street / Flat / Landmark" required></div>
+          <div class="col-md-4"><input class="form-control form-control-sm" id="addrCity" placeholder="City" required></div>
+          <div class="col-md-4"><input class="form-control form-control-sm" id="addrState" placeholder="State" required></div>
+          <div class="col-md-4"><input class="form-control form-control-sm" id="addrPin" placeholder="Pincode" required></div>
+          <div class="col-12 text-end"><button class="btn btn-sm btn-primary rounded-pill px-3" type="submit">Add Address</button></div>
+        </form>
+        <div id="addressesList" class="small"></div>
+      </div>
+
+      <div class="ac-card">
+        <h5 class="fw-bold mb-3"><i class="fas fa-life-ring text-primary me-2"></i>Customer Support Tickets</h5>
+        <form onsubmit="createTicket(event)" class="row g-2 mb-3">
+          <div class="col-12"><input class="form-control form-control-sm" id="tkSubject" placeholder="Subject" required></div>
+          <div class="col-12"><textarea class="form-control form-control-sm" id="tkDesc" rows="2" placeholder="Describe your issue..." required></textarea></div>
+          <div class="col-12 text-end"><button class="btn btn-sm btn-primary rounded-pill px-3" type="submit">Submit Ticket</button></div>
+        </form>
+        <div id="ticketsList" class="small"></div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loadAccount() {
+  const [pRes, aRes, tRes] = await Promise.all([fetchJSON('/api/profile'), fetchJSON('/api/addresses'), fetchJSON('/api/support/tickets')]);
+  if (pRes.success && pRes.data) {
+    const u = pRes.data;
+    document.getElementById('accName').value = u.name || '';
+    document.getElementById('accPhone').value = u.phone || '';
+    document.getElementById('accEmail').value = u.email || '';
+    document.getElementById('accAddress').value = u.address || '';
+    document.getElementById('accRoleBadge').textContent = `Role: ${(u.role || 'customer').toUpperCase()} • Verified: ${u.is_verified ? 'Yes' : 'Pending'}`;
+    if (u.profile_photo) document.getElementById('accAvatar').src = u.profile_photo;
+  }
+  const addrs = aRes.data || [];
+  document.getElementById('addressesList').innerHTML = addrs.length ? addrs.map(a => `
+    <div class="d-flex justify-content-between align-items-center p-2 border rounded mb-2">
+      <div><strong>${esc(a.label)}</strong>: ${esc(a.line1)}, ${esc(a.city)}, ${esc(a.state)} - ${esc(a.pincode)}</div>
+      <button class="btn btn-sm btn-outline-danger py-0" onclick="delAddress(${a.id})"><i class="fas fa-trash"></i></button>
+    </div>
+  `).join('') : '<span class="text-muted">No saved addresses yet.</span>';
+
+  const tks = tRes.data || [];
+  document.getElementById('ticketsList').innerHTML = tks.length ? tks.map(t => `
+    <div class="p-2 border rounded mb-2">
+      <div class="d-flex justify-content-between"><strong>${esc(t.subject)}</strong><span class="badge bg-info text-dark">${esc(t.status)}</span></div>
+      <div class="text-muted">${esc(t.description)}</div>
+    </div>
+  `).join('') : '<span class="text-muted">No support tickets.</span>';
+}
+
+async function saveProfile(e) {
+  e.preventDefault();
+  const res = await api('/api/profile', { name: val('accName'), phone: val('accPhone'), address: val('accAddress') }, 'PUT');
+  toast(res.message || 'Updated', res.success ? 'success' : 'error');
+}
+
+async function uploadProfilePhoto() {
+  const f = document.getElementById('accPhotoInput').files[0];
+  if (!f) return;
+  const fd = new FormData(); fd.append('photo', f);
+  const res = await api('/api/profile/photo', fd, 'POST');
+  toast(res.message || 'Photo updated', res.success ? 'success' : 'error');
+  if (res.success && res.photo_url) document.getElementById('accAvatar').src = res.photo_url;
+}
+
+async function changePassword(e) {
+  e.preventDefault();
+  const res = await api('/api/profile/change-password', { current_password: val('pwCurrent'), new_password: val('pwNew') }, 'POST');
+  toast(res.message || 'Password updated', res.success ? 'success' : 'error');
+  if (res.success) e.target.reset();
+}
+
+async function addAddress(e) {
+  e.preventDefault();
+  const res = await api('/api/addresses', { label: val('addrLabel'), line1: val('addrLine1'), city: val('addrCity'), state: val('addrState'), pincode: val('addrPin') }, 'POST');
+  toast(res.message || 'Address added', res.success ? 'success' : 'error');
+  if (res.success) { e.target.reset(); loadAccount(); }
+}
+
+async function delAddress(id) {
+  const res = await api(`/api/addresses/${id}`, null, 'DELETE');
+  toast(res.message || 'Deleted', res.success ? 'success' : 'error');
+  loadAccount();
+}
+
+async function createTicket(e) {
+  e.preventDefault();
+  const res = await api('/api/support/tickets', { subject: val('tkSubject'), description: val('tkDesc') }, 'POST');
+  toast(res.message || 'Ticket submitted', res.success ? 'success' : 'error');
+  if (res.success) { e.target.reset(); loadAccount(); }
+}
+
+async function requestAccountDeletion() {
+  const reason = prompt('Please enter a reason for account deletion request:');
+  if (!reason) return;
+  const res = await api('/api/account/delete-request', { reason }, 'POST');
+  toast(res.message || 'Deletion request logged', res.success ? 'success' : 'error');
+}
+
+loadAccount();
+</script>
+{% endblock %}

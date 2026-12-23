@@ -1,0 +1,261 @@
+/* AutoCare Express – Shared Runtime: Location-First UX, CSRF, Auth Nav, Theme, i18n, Toasts */
+
+function esc(str) {
+  if (str === null || str === undefined) return '';
+  return String(str)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function getCsrfToken() {
+  const m = document.querySelector('meta[name="csrf-token"]');
+  return m ? m.getAttribute('content') : '';
+}
+
+function val(id) {
+  const el = document.getElementById(id);
+  return el ? el.value.trim() : '';
+}
+
+function fmtINR(amount) {
+  const n = Number(amount || 0);
+  return '₹' + n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+}
+
+async function api(url, body = null, method = 'POST') {
+  try {
+    const opts = { method, headers: { 'X-CSRFToken': getCsrfToken() } };
+    if (body instanceof FormData) {
+      opts.body = body;
+    } else if (body !== null && method !== 'GET' && method !== 'DELETE') {
+      opts.headers['Content-Type'] = 'application/json';
+      opts.body = JSON.stringify(body);
+    }
+    const res = await fetch(url, opts);
+    return await res.json();
+  } catch (e) {
+    return { success: false, message: 'Network error. Please try again.' };
+  }
+}
+
+async function fetchJSON(url, method = 'GET') {
+  return api(url, null, method);
+}
+
+function toast(message, type = 'info') {
+  let box = document.getElementById('acToastContainer');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'acToastContainer';
+    box.className = 'ac-toast-container';
+    document.body.appendChild(box);
+  }
+  const el = document.createElement('div');
+  el.className = `ac-toast ${type}`;
+  const icon = type === 'success' ? 'fa-check-circle text-success' : type === 'error' ? 'fa-exclamation-circle text-danger' : 'fa-info-circle text-primary';
+  el.innerHTML = `<i class="fas ${icon}"></i><span>${esc(message)}</span>`;
+  box.appendChild(el);
+  setTimeout(() => el.remove(), 4500);
+}
+
+function showAlert(message, type = 'info') {
+  toast(message, type);
+  const el = document.getElementById('alertBox');
+  if (!el) return;
+  const cls = type === 'error' ? 'danger' : type === 'success' ? 'success' : 'info';
+  el.innerHTML = `<div class="alert alert-${cls} py-2 px-3 mb-3">${esc(message)}</div>`;
+}
+
+/* ── Theme Management ── */
+function initTheme() {
+  const saved = localStorage.getItem('ac_theme') || 'light';
+  document.documentElement.setAttribute('data-theme', saved);
+  const ic = document.getElementById('themeIcon');
+  if (ic) ic.className = saved === 'dark' ? 'fas fa-sun' : 'fas fa-moon';
+}
+
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute('data-theme') || 'light';
+  const next = cur === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  localStorage.setItem('ac_theme', next);
+  const ic = document.getElementById('themeIcon');
+  if (ic) ic.className = next === 'dark' ? 'fas fa-sun' : 'fas fa-moon';
+}
+
+/* ── Location-First UX (Never Hardcodes Any City) ── */
+function getSavedLocation() {
+  try {
+    const raw = localStorage.getItem('ac_service_location');
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function setServiceLocation(locObj) {
+  localStorage.setItem('ac_service_location', JSON.stringify(locObj));
+  updateLocationPill();
+  window.dispatchEvent(new CustomEvent('ac:location-changed', { detail: locObj }));
+}
+
+function clearServiceLocation() {
+  localStorage.removeItem('ac_service_location');
+  updateLocationPill();
+  window.dispatchEvent(new CustomEvent('ac:location-changed', { detail: null }));
+}
+
+function updateLocationPill() {
+  const pill = document.getElementById('navLocationLabel');
+  if (!pill) return;
+  const loc = getSavedLocation();
+  pill.textContent = loc && loc.label ? loc.label : 'Select Location';
+}
+
+function openLocationModal() {
+  const el = document.getElementById('locationModal');
+  if (el && window.bootstrap) {
+    new bootstrap.Modal(el).show();
+  }
+}
+
+function detectBrowserLocation() {
+  const statusEl = document.getElementById('locDetectStatus');
+  if (!navigator.geolocation) {
+    if (statusEl) statusEl.innerHTML = '<div class="alert alert-warning py-2 small">Geolocation is not supported by your browser. Please enter your city or pincode manually.</div>';
+    return;
+  }
+  if (statusEl) statusEl.innerHTML = '<div class="small text-primary"><i class="fas fa-spinner fa-spin me-1"></i>Requesting GPS location...</div>';
+  navigator.geolocation.getCurrentPosition(
+    async (pos) => {
+      const { latitude, longitude, accuracy } = pos.coords;
+      const rev = await fetchJSON(`/api/geocode/reverse?lat=${latitude}&lng=${longitude}`);
+      const d = (rev && rev.data) ? rev.data : { label: `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`, lat: latitude, lng: longitude };
+      if (accuracy && accuracy > 3000 && statusEl) {
+        statusEl.innerHTML = `<div class="alert alert-info py-2 small">Low GPS accuracy (~${Math.round(accuracy)}m). Detected: <strong>${esc(d.label)}</strong>. You can edit below if needed.</div>`;
+      } else if (statusEl) {
+        statusEl.innerHTML = `<div class="alert alert-success py-2 small">Location detected: <strong>${esc(d.label)}</strong></div>`;
+      }
+      setServiceLocation({ label: d.label, city: d.city || '', pincode: d.pincode || '', lat: latitude, lng: longitude, source: 'gps' });
+      const modalEl = document.getElementById('locationModal');
+      if (modalEl && window.bootstrap) {
+        const inst = bootstrap.Modal.getInstance(modalEl);
+        if (inst) setTimeout(() => inst.hide(), 700);
+      }
+    },
+    (err) => {
+      const msg = err.code === 1 ? 'Location permission denied. Please enter your city, area, or pincode manually.'
+        : err.code === 3 ? 'Location request timed out. Please enter your location manually.'
+        : 'GPS unavailable. Please enter your location manually.';
+      if (statusEl) statusEl.innerHTML = `<div class="alert alert-warning py-2 small">${esc(msg)}</div>`;
+    },
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+  );
+}
+
+function applyManualLocation(e) {
+  if (e) e.preventDefault();
+  const txt = val('manualLocInput');
+  if (!txt) return toast('Enter a city, locality, or pincode', 'error');
+  setServiceLocation({ label: txt, city: txt, pincode: '', lat: null, lng: null, source: 'manual' });
+  toast(`Service location set to ${txt}`, 'success');
+  const modalEl = document.getElementById('locationModal');
+  if (modalEl && window.bootstrap) {
+    const inst = bootstrap.Modal.getInstance(modalEl);
+    if (inst) inst.hide();
+  }
+}
+
+/* ── Notifications & Auth Nav ── */
+function toggleNotifications() {
+  const dd = document.getElementById('notifDropdown');
+  if (!dd) return;
+  dd.style.display = dd.style.display === 'block' ? 'none' : 'block';
+}
+
+async function refreshNavCounts() {
+  const [cRes, nRes] = await Promise.all([fetchJSON('/api/cart'), fetchJSON('/api/notifications')]);
+  const cb = document.getElementById('cartBadge');
+  if (cb && cRes.success && cRes.data?.count > 0) { cb.textContent = cRes.data.count; cb.style.display = 'inline-block'; }
+  const nb = document.getElementById('notifBadge');
+  if (nb && nRes.success && nRes.unread_count > 0) { nb.textContent = nRes.unread_count; nb.style.display = 'inline-block'; }
+  const nBody = document.getElementById('notifDropdownBody');
+  if (nBody && nRes.success) {
+    nBody.innerHTML = (nRes.data || []).map(n => `<div class="p-2 border-bottom small"><strong>${esc(n.title || 'Update')}</strong><div>${esc(n.message)}</div></div>`).join('') || '<div class="p-3 small text-muted">No notifications</div>';
+  }
+}
+
+async function initNav() {
+  const res = await fetchJSON('/api/me');
+  const nav = document.getElementById('mainNavLinks');
+  const authBox = document.getElementById('navAuthBox');
+  const bell = document.getElementById('navBellBtn');
+  const role = res.logged_in && res.user ? res.user.role : 'guest';
+
+  const links = role === 'mechanic' ? [
+    { href: '/', label: 'Home' },
+    { href: '/mechanic/dashboard', label: 'Mechanic Dashboard' },
+    { href: '/nearby-mechanics', label: 'Garages Map' },
+    { href: '/account', label: 'My Account' },
+  ] : role === 'seller' ? [
+    { href: '/', label: 'Home' },
+    { href: '/seller/dashboard', label: 'Seller Dashboard' },
+    { href: '/parts', label: 'Marketplace' },
+    { href: '/account', label: 'My Account' },
+  ] : role === 'customer' ? [
+    { href: '/', label: 'Home' },
+    { href: '/dashboard', label: 'Dashboard' },
+    { href: '/garage', label: 'My Garage' },
+    { href: '/booking', label: 'Services' },
+    { href: '/diagnostics', label: 'AI Diagnostics' },
+    { href: '/parts', label: 'Spare Parts' },
+    { href: '/nearby-mechanics', label: 'Nearby Mechanics' },
+    { href: '/roadside', label: 'Roadside Assistance' },
+  ] : [
+    { href: '/', label: 'Home' },
+    { href: '/booking', label: 'Services' },
+    { href: '/diagnostics', label: 'AI Diagnostics' },
+    { href: '/parts', label: 'Spare Parts' },
+    { href: '/nearby-mechanics', label: 'Nearby Mechanics' },
+    { href: '/roadside', label: 'Roadside Assistance' },
+  ];
+
+  if (nav) {
+    nav.innerHTML = links.map(l => `<a href="${l.href}" class="${location.pathname === l.href ? 'active' : ''}">${l.label}</a>`).join('');
+  }
+
+  if (res.logged_in && res.user && authBox) {
+    if (bell) bell.style.display = 'inline-flex';
+    authBox.innerHTML = `
+      <div class="dropdown">
+        <button class="btn btn-sm btn-outline-light dropdown-toggle" data-bs-toggle="dropdown">${esc(res.user.name)}</button>
+        <ul class="dropdown-menu dropdown-menu-end">
+          <li><a class="dropdown-item" href="/dashboard">Dashboard</a></li>
+          <li><a class="dropdown-item" href="/tracking">Track Service</a></li>
+          <li><a class="dropdown-item" href="/orders">My Orders</a></li>
+          <li><a class="dropdown-item" href="/account">Account Settings</a></li>
+          <li><hr class="dropdown-divider"></li>
+          <li><button class="dropdown-item text-danger" onclick="logoutUser()">Logout</button></li>
+        </ul>
+      </div>`;
+    refreshNavCounts();
+  }
+}
+
+async function logoutUser() {
+  await api('/api/logout', {}, 'POST');
+  location.href = '/login';
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  initTheme();
+  initNav();
+  updateLocationPill();
+  if (window.lucide) window.lucide.createIcons();
+  if (document.body.classList.contains('is-home')) {
+    const hdr = document.querySelector('.ac-header');
+    window.addEventListener('scroll', () => {
+      if (hdr) hdr.classList.toggle('scrolled', window.scrollY > 30);
+    });
+  }
+});

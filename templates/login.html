@@ -1,46 +1,80 @@
 {% extends "base.html" %}
-{% block title %}Login - AutoCare Express{% endblock %}
+{% block title %}Sign In – AutoCare Express{% endblock %}
 {% block content %}
-<div class="auth-container">
-  <div class="auth-card">
-    <h2><i class="fas fa-sign-in-alt"></i> Login</h2>
-    <div id="alertBox"></div>
-    <form id="loginForm" onsubmit="doLogin(event)">
-      <div class="form-group">
-        <label>Email Address</label>
-        <input type="email" id="email" placeholder="you@example.com" required>
-      </div>
-      <div class="form-group">
-        <label>Password</label>
-        <div class="input-icon">
-          <input type="password" id="password" placeholder="Your password" required>
-          <i class="fas fa-eye toggle-pw" onclick="togglePw('password',this)"></i>
+<div class="auth-split">
+  <div class="auth-visual">
+    <div>
+      <span class="badge bg-primary mb-3">Obsidian Intelligence Platform</span>
+      <h1 class="fw-bold display-5 mb-3">Intelligent Care.<br>Effortless Mobility.</h1>
+      <p class="text-secondary">Access your Customer Garage, Mechanic Workshop, or Spare Parts Seller portal with role-isolated security.</p>
+    </div>
+    <div class="text-center my-4">
+      <img src="/static/images/hero-car.svg" alt="AutoCare Express" class="img-fluid rounded-4" style="max-height:240px">
+    </div>
+    <div class="small text-secondary">&copy; 2026 AutoCare Express • Secure Role-Based Access</div>
+  </div>
+
+  <div class="auth-form-pane">
+    <div class="w-100" style="max-width:420px">
+      <h2 class="fw-bold mb-1">Welcome Back</h2>
+      <p class="text-muted small mb-4">Sign in to continue to your dashboard.</p>
+      <div id="alertBox"></div>
+      <form onsubmit="submitLogin(event)">
+        <div class="mb-3">
+          <label class="form-label small fw-semibold">Email Address</label>
+          <input type="email" id="email" class="form-control" required placeholder="you@example.com">
         </div>
-      </div>
-      <div style="text-align:right;margin-bottom:1rem">
-        <a href="/forgot-password" style="font-size:0.9rem;color:var(--primary)">Forgot Password?</a>
-      </div>
-      <button type="submit" class="btn btn-primary btn-full" id="loginBtn">
-        <i class="fas fa-sign-in-alt"></i> Login
-      </button>
-    </form>
-    <p class="auth-link">Don't have an account? <a href="/register">Register here</a></p>
-    <div class="demo-creds">
-      <b>Demo Admin:</b> admin@autocare.com / Admin@1234
+        <div class="mb-3">
+          <label class="form-label small fw-semibold">Password</label>
+          <div class="input-group">
+            <input type="password" id="password" class="form-control" required placeholder="Enter password">
+            <button type="button" class="btn btn-outline-secondary" onclick="togglePw('password', this)" aria-label="Show/Hide Password"><i class="fas fa-eye"></i></button>
+          </div>
+        </div>
+        <div class="d-flex justify-content-between align-items-center mb-4">
+          <div class="form-check">
+            <input type="checkbox" class="form-check-input" id="rememberMe">
+            <label class="form-check-label small" for="rememberMe">Remember me</label>
+          </div>
+          <a href="/forgot-password" class="small fw-semibold text-decoration-none">Forgot Password?</a>
+        </div>
+        <button type="submit" id="loginBtn" class="btn btn-primary w-100">Sign In</button>
+      </form>
+      <p class="text-center small text-muted mt-4 mb-0">New to AutoCare Express? <a href="/register" class="fw-semibold text-decoration-none">Create an account</a></p>
     </div>
   </div>
 </div>
 {% endblock %}
+
 {% block scripts %}
 <script>
-async function doLogin(e){
+function togglePw(id, btn) {
+  const inp = document.getElementById(id);
+  const isPw = inp.type === 'password';
+  inp.type = isPw ? 'text' : 'password';
+  btn.innerHTML = `<i class="fas fa-${isPw ? 'eye-slash' : 'eye'}"></i>`;
+}
+
+async function submitLogin(e) {
   e.preventDefault();
-  const btn=document.getElementById('loginBtn'); btn.disabled=true; btn.innerHTML='<i class="fas fa-spinner fa-spin"></i> Logging in...';
-  const res=await api('/api/login',{email:val('email'),password:val('password')});
-  btn.disabled=false; btn.innerHTML='<i class="fas fa-sign-in-alt"></i> Login';
-  showAlert(res.message, res.success?'success':'error');
-  if(res.success){
-    setTimeout(()=>location.href = res.data.role==='admin' ? '/admin' : '/', 1000);
+  const btn = document.getElementById('loginBtn');
+  btn.disabled = true;
+  const res = await api('/api/login', {
+    email: val('email'),
+    password: document.getElementById('password').value,
+    remember: document.getElementById('rememberMe').checked,
+  });
+  btn.disabled = false;
+  if (res.success) {
+    showAlert(res.message, 'success');
+    const nextUrl = new URLSearchParams(location.search).get('next');
+    const dest = nextUrl || res.data?.redirect || '/dashboard';
+    setTimeout(() => { location.href = dest; }, 600);
+  } else {
+    showAlert(res.message || 'Login failed', 'error');
+    if (res.needs_verification) {
+      setTimeout(() => { location.href = '/otp?email=' + encodeURIComponent(val('email')); }, 1200);
+    }
   }
 }
 </script>

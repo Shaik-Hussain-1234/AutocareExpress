@@ -1,0 +1,283 @@
+{% extends "base.html" %}
+{% block title %}AI Diagnostics & Damage Detection - AutoCare Express{% endblock %}
+{% block content %}
+<div class="page-banner">
+  <div class="container d-flex flex-wrap justify-content-between align-items-center gap-3">
+    <div>
+      <h2 class="fw-bold mb-1"><i class="fas fa-microchip me-2 text-info"></i>AI Vehicle Diagnostics & Damage Detection</h2>
+      <p class="mb-0 text-white-50">YOLO + OpenCV exterior damage analysis, ML predictive maintenance & AutoCare Assistant</p>
+    </div>
+    <div class="d-flex gap-2">
+      <a href="/roadside" class="btn btn-danger rounded-pill px-4"><i class="fas fa-truck-pickup me-1"></i> SOS / Request Towing</a>
+      <a href="/booking" class="btn btn-outline-light rounded-pill px-4"><i class="fas fa-calendar-plus me-1"></i> Book Service</a>
+    </div>
+  </div>
+</div>
+
+<div class="container py-4">
+  <div id="alertBox"></div>
+
+  <div class="row g-4">
+    <!-- Left: AI Damage Detection -->
+    <div class="col-lg-7">
+      <div class="ac-card h-100">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h5 class="fw-bold mb-0"><i class="fas fa-camera-retro text-primary me-2"></i>AI Exterior Damage Detection (YOLO + OpenCV)</h5>
+          <span class="badge bg-info text-dark" id="cvModelBadge">Loading model info...</span>
+        </div>
+
+        <form id="damageForm" onsubmit="analyzeDamage(event)">
+          <div class="row g-3 mb-3">
+            <div class="col-md-6">
+              <label class="form-label small fw-semibold">Select Registered Vehicle (Optional)</label>
+              <select class="form-select" id="dmgVehicleId">
+                <option value="">-- General / Unlinked Vehicle --</option>
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label small fw-semibold">Upload Damage Photos (up to 4)</label>
+              <input type="file" class="form-control" id="dmgFiles" accept="image/*" multiple onchange="previewDamageImages()">
+            </div>
+          </div>
+
+          <div class="d-flex flex-wrap gap-2 mb-3">
+            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill" onclick="toggleCamera()"><i class="fas fa-video me-1"></i> Capture via Camera</button>
+            <button type="submit" class="btn btn-sm btn-primary rounded-pill px-4" id="dmgSubmitBtn"><i class="fas fa-search me-1"></i> Run AI Analysis</button>
+          </div>
+
+          <div id="cameraBox" style="display:none" class="mb-3 p-2 border rounded text-center">
+            <video id="camVideo" autoplay playsinline class="w-100 rounded mb-2" style="max-height:240px;background:#000"></video>
+            <button type="button" class="btn btn-sm btn-success rounded-pill px-3" onclick="captureFromCamera()"><i class="fas fa-camera me-1"></i> Snap Photo</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" onclick="stopCamera()">Close Camera</button>
+            <canvas id="camCanvas" style="display:none"></canvas>
+          </div>
+
+          <div id="dmgPreviewGrid" class="d-flex flex-wrap gap-2 mb-3"></div>
+        </form>
+
+        <div id="dmgResultsBox"></div>
+
+        <hr class="my-4">
+        <h6 class="fw-bold mb-2"><i class="fas fa-history text-muted me-1"></i> My Recent Damage Reports</h6>
+        <div id="dmgHistoryBox" class="small text-muted">Loading...</div>
+      </div>
+    </div>
+
+    <!-- Right: ML Maintenance & AutoCare Assistant -->
+    <div class="col-lg-5 d-flex flex-column gap-4">
+      <div class="ac-card">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <h5 class="fw-bold mb-0"><i class="fas fa-brain text-primary me-2"></i>ML Predictive Maintenance</h5>
+          <span class="badge bg-secondary" id="mlMetricsBadge">Model Info</span>
+        </div>
+        <p class="small text-muted mb-3">Select a vehicle to compute its Digital Health Score and ML-assisted maintenance forecast.</p>
+        <div class="input-group mb-3">
+          <select class="form-select" id="mlVehicleId"></select>
+          <button class="btn btn-primary" onclick="runVehicleHealthCheck()">Analyze</button>
+        </div>
+        <div id="mlQuickResult" class="small"></div>
+      </div>
+
+      <div class="ac-card flex-grow-1 d-flex flex-column">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <h5 class="fw-bold mb-0"><i class="fas fa-robot text-info me-2"></i>AutoCare Assistant (EN / HI / TE)</h5>
+          <select class="form-select form-select-sm w-auto" id="chatLang">
+            <option value="en">English</option>
+            <option value="hi">हिन्दी</option>
+            <option value="te">తెలుగు</option>
+          </select>
+        </div>
+        <div id="diagChatMessages" class="border rounded p-3 mb-3 flex-grow-1" style="min-height:240px;max-height:340px;overflow-y:auto">
+          <div class="text-muted small">Ask about symptoms (e.g. engine knocking, brake squeal), service prices, compatible parts, or your active orders.</div>
+        </div>
+        <form onsubmit="sendDiagChat(event)" class="input-group">
+          <input class="form-control" id="diagChatInput" placeholder="Describe vehicle symptom or ask a question..." required>
+          <button class="btn btn-primary" type="submit"><i class="fas fa-paper-plane"></i></button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let capturedBlobs = [];
+let camStream = null;
+let userCoords = { lat: null, lng: null };
+
+if (navigator.geolocation) {
+  navigator.geolocation.getCurrentPosition(p => { userCoords = { lat: p.coords.latitude, lng: p.coords.longitude }; }, () => {});
+}
+
+async function initDiagnostics() {
+  const [vRes, cvRes, mlRes, repRes] = await Promise.all([
+    fetchJSON('/api/vehicles'),
+    fetchJSON('/api/damage/model-info'),
+    fetchJSON('/api/ml/metrics'),
+    fetchJSON('/api/damage/reports/my'),
+  ]);
+  const vehicles = vRes.data || [];
+  const opts = vehicles.map(v => `<option value="${v.id}">${esc(v.brand)} ${esc(v.model)} (${esc(v.reg_number)})</option>`).join('');
+  document.getElementById('dmgVehicleId').innerHTML = '<option value="">-- General / Unlinked Vehicle --</option>' + opts;
+  document.getElementById('mlVehicleId').innerHTML = opts || '<option value="">No vehicles registered</option>';
+
+  if (cvRes.success && cvRes.data) {
+    document.getElementById('cvModelBadge').textContent = cvRes.data.model_name || 'YOLO + OpenCV';
+  }
+  if (mlRes.success && mlRes.data) {
+    const acc = mlRes.data.classifier_accuracy ? `Acc: ${(mlRes.data.classifier_accuracy * 100).toFixed(1)}%` : 'Schedule + ML';
+    document.getElementById('mlMetricsBadge').textContent = acc;
+  }
+  renderDamageHistory(repRes.data || []);
+}
+
+function previewDamageImages() {
+  const files = Array.from(document.getElementById('dmgFiles').files || []);
+  const box = document.getElementById('dmgPreviewGrid');
+  box.innerHTML = '';
+  files.forEach(f => {
+    const img = document.createElement('img');
+    img.src = URL.createObjectURL(f);
+    img.className = 'rounded border';
+    img.style.cssText = 'width:90px;height:70px;object-fit:cover';
+    box.appendChild(img);
+  });
+  capturedBlobs.forEach(b => {
+    const img = document.createElement('img');
+    img.src = URL.createObjectURL(b);
+    img.className = 'rounded border border-success';
+    img.style.cssText = 'width:90px;height:70px;object-fit:cover';
+    box.appendChild(img);
+  });
+}
+
+async function toggleCamera() {
+  const box = document.getElementById('cameraBox');
+  if (box.style.display === 'none') {
+    try {
+      camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      document.getElementById('camVideo').srcObject = camStream;
+      box.style.display = 'block';
+    } catch (err) {
+      toast('Camera permission denied or unavailable.', 'error');
+    }
+  } else {
+    stopCamera();
+  }
+}
+
+function captureFromCamera() {
+  const video = document.getElementById('camVideo');
+  const canvas = document.getElementById('camCanvas');
+  canvas.width = video.videoWidth || 640;
+  canvas.height = video.videoHeight || 480;
+  canvas.getContext('2d').drawImage(video, 0, 0);
+  canvas.toBlob(blob => {
+    if (blob) {
+      capturedBlobs.push(blob);
+      previewDamageImages();
+      toast('Photo captured!', 'success');
+    }
+  }, 'image/jpeg', 0.9);
+}
+
+function stopCamera() {
+  if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+  document.getElementById('cameraBox').style.display = 'none';
+}
+
+async function analyzeDamage(e) {
+  e.preventDefault();
+  const files = Array.from(document.getElementById('dmgFiles').files || []);
+  if (!files.length && !capturedBlobs.length) {
+    toast('Please upload or capture at least one vehicle image.', 'error');
+    return;
+  }
+  const fd = new FormData();
+  files.slice(0, 4).forEach(f => fd.append('images', f));
+  capturedBlobs.slice(0, 4).forEach((b, i) => fd.append('images', b, `capture_${i}.jpg`));
+  if (val('dmgVehicleId')) fd.append('vehicle_id', val('dmgVehicleId'));
+  if (userCoords.lat !== null) { fd.append('lat', userCoords.lat); fd.append('lng', userCoords.lng); }
+
+  const btn = document.getElementById('dmgSubmitBtn');
+  btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Analyzing...';
+  const res = await api('/api/damage/analyze', fd, 'POST');
+  btn.disabled = false; btn.innerHTML = '<i class="fas fa-search me-1"></i> Run AI Analysis';
+
+  if (!res.success) {
+    toast(res.message || 'Analysis failed', 'error');
+    return;
+  }
+  const reports = res.reports || [res.data];
+  document.getElementById('dmgResultsBox').innerHTML = reports.map(r => {
+    const dets = r.detections || [];
+    return `<div class="p-3 border rounded mb-3">
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <strong>Severity: <span class="badge ${r.overall_severity === 'severe' ? 'bg-danger' : r.overall_severity === 'moderate' ? 'bg-warning text-dark' : 'bg-info text-dark'}">${esc(r.overall_severity || 'Uncertain')}</span></strong>
+        <span class="small text-muted">Est. Repair: <strong>${fmtINR(r.estimated_cost_min)} – ${fmtINR(r.estimated_cost_max)}</strong></span>
+      </div>
+      <div class="row g-2 mb-2">
+        <div class="col-6"><small class="text-muted d-block">Original</small><img src="${esc(r.original_image_path)}" class="img-fluid rounded border"></div>
+        <div class="col-6"><small class="text-muted d-block">AI Annotated</small><img src="${esc(r.annotated_image_path)}" class="img-fluid rounded border"></div>
+      </div>
+      ${dets.length ? `<ul class="small mb-2">${dets.map(d => `<li><strong>${esc(d.label || d.class)}</strong> (${Math.round((d.confidence || 0) * 100)}% confidence) – ${esc(d.suggested_repair || 'Inspection recommended')}</li>`).join('')}</ul>`
+      : `<div class="alert alert-warning py-2 small mb-2">Uncertain visual detection. Please schedule a professional mechanic inspection.</div>`}
+      <div class="small text-muted mb-2"><i class="fas fa-info-circle me-1"></i>${esc(r.disclaimer || 'All repair quotations must be confirmed by a certified mechanic.')}</div>
+      <div class="d-flex flex-wrap gap-2">
+        <a href="/booking?vehicle_id=${val('dmgVehicleId') || ''}" class="btn btn-sm btn-primary rounded-pill">Book Repair</a>
+        <a href="/roadside?vehicle_id=${val('dmgVehicleId') || ''}" class="btn btn-sm btn-danger rounded-pill">Request Towing</a>
+        <a href="/api/damage/reports/${r.id}/download" class="btn btn-sm btn-outline-secondary rounded-pill">Download Annotated Image</a>
+      </div>
+    </div>`;
+  }).join('');
+  capturedBlobs = [];
+  const repRes = await fetchJSON('/api/damage/reports/my');
+  renderDamageHistory(repRes.data || []);
+}
+
+function renderDamageHistory(list) {
+  const box = document.getElementById('dmgHistoryBox');
+  if (!list.length) { box.innerHTML = 'No damage reports yet.'; return; }
+  box.innerHTML = list.slice(0, 5).map(r => `
+    <div class="d-flex justify-content-between align-items-center py-1 border-bottom">
+      <span>Report #${r.id} • ${esc(r.overall_severity)} (${fmtINR(r.estimated_cost_min)}–${fmtINR(r.estimated_cost_max)})</span>
+      <a href="/api/damage/reports/${r.id}/download" class="btn btn-sm btn-link p-0">Image</a>
+    </div>
+  `).join('');
+}
+
+async function runVehicleHealthCheck() {
+  const vid = val('mlVehicleId');
+  if (!vid) return toast('Please register a vehicle in My Garage first.', 'error');
+  const [hRes, pRes] = await Promise.all([fetchJSON(`/api/vehicles/${vid}/health`), api(`/api/vehicles/${vid}/predict-ml`, {}, 'POST')]);
+  const box = document.getElementById('mlQuickResult');
+  if (!hRes.success) { box.innerHTML = `<div class="text-danger">${esc(hRes.message)}</div>`; return; }
+  const h = hRes.data;
+  const preds = (pRes.data || []).slice(0, 4);
+  box.innerHTML = `
+    <div class="p-2 rounded border mb-2 d-flex justify-content-between align-items-center">
+      <span>Digital Health Score:</span>
+      <strong class="fs-5 text-primary">${h.overall_score ?? 'N/A'}/100</strong>
+    </div>
+    ${preds.map(p => `<div class="p-2 border-bottom"><strong>${esc(p.title || p.component)}</strong> <span class="badge bg-warning text-dark">${esc(p.urgency || p.status)}</span><div class="text-muted">${esc(p.explanation || '')}</div></div>`).join('')}
+    <div class="mt-2 text-end"><a href="/vehicles/${vid}" class="btn btn-sm btn-outline-primary rounded-pill">Open Full Health Report</a></div>
+  `;
+}
+
+async function sendDiagChat(e) {
+  e.preventDefault();
+  const msg = val('diagChatInput');
+  if (!msg) return;
+  const box = document.getElementById('diagChatMessages');
+  box.innerHTML += `<div class="mb-2 text-end"><span class="badge bg-primary text-wrap text-start p-2">${esc(msg)}</span></div>`;
+  document.getElementById('diagChatInput').value = '';
+  const res = await api('/api/assistant/chat', { message: msg, language: val('chatLang') }, 'POST');
+  const reply = res.data?.reply || res.reply || res.message || 'Sorry, I could not process that.';
+  box.innerHTML += `<div class="mb-2"><div class="p-2 rounded border bg-light text-dark small">${esc(reply)}</div></div>`;
+  box.scrollTop = box.scrollHeight;
+}
+
+initDiagnostics();
+</script>
+{% endblock %}

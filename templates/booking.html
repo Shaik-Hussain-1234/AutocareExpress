@@ -1,130 +1,225 @@
 {% extends "base.html" %}
 {% block title %}Book a Service - AutoCare Express{% endblock %}
 {% block content %}
-<div class="page-header"><h1><i class="fas fa-calendar-plus"></i> Book a Service</h1><p>Schedule your vehicle service in minutes</p></div>
-<div class="container">
-  <div id="alertBox"></div>
-  <div class="booking-layout">
-    <div class="booking-form-card">
-      <h3>Service Details</h3>
-      <div class="form-group">
-        <label>Select Service</label>
-        <select id="serviceId" required>
-          <option value="">-- Choose a service --</option>
-        </select>
-      </div>
-      <div class="service-detail-card" id="serviceDetail" style="display:none"></div>
-      <div class="form-group">
-        <label>Vehicle Number</label>
-        <input type="text" id="vehicleNo" placeholder="e.g. TS09AB1234" required>
-      </div>
-      <div class="form-group">
-        <label>Current Mileage (km)</label>
-        <input type="number" id="mileage" placeholder="e.g. 15000" min="0">
-      </div>
-      <div class="form-group">
-        <label>Preferred Date</label>
-        <input type="date" id="schedDate" min="">
-      </div>
-      <div class="form-group">
-        <label>Special Notes</label>
-        <textarea id="notes" rows="3" placeholder="Any specific issues or requests..."></textarea>
-      </div>
-      <button class="btn btn-primary btn-full" onclick="submitBooking()">
-        <i class="fas fa-calendar-check"></i> Confirm Booking
-      </button>
+<div class="page-banner">
+  <div class="container d-flex flex-wrap justify-content-between align-items-center gap-3">
+    <div>
+      <h2 class="fw-bold mb-1"><i class="fas fa-calendar-plus me-2 text-info"></i>Book Automotive Service</h2>
+      <p class="mb-0 text-white-50">Select one or multiple services, compare verified garages, and lock an available time slot</p>
     </div>
-    <div class="booking-sidebar">
-      <div class="recommend-card" id="recommendCard" style="display:none">
-        <h4><i class="fas fa-lightbulb"></i> Recommended Services</h4>
-        <div id="recommendList"></div>
-      </div>
-      <div class="info-card">
-        <h4><i class="fas fa-info-circle"></i> What to Expect</h4>
-        <ul>
-          <li>Instant tracking code on confirmation</li>
-          <li>Real-time status updates</li>
-          <li>Expert technicians</li>
-          <li>Genuine parts used</li>
-        </ul>
-      </div>
-    </div>
+    <a href="/tracking" class="btn btn-outline-light rounded-pill px-4"><i class="fas fa-route me-1"></i> Track Existing Booking</a>
   </div>
+</div>
 
-  <!-- Success Modal -->
-  <div class="modal" id="successModal" style="display:none">
-    <div class="modal-content">
-      <div class="success-icon"><i class="fas fa-check-circle"></i></div>
-      <h2>Booking Confirmed!</h2>
-      <p>Your tracking code:</p>
-      <div class="tracking-code-display" id="trackingCodeDisplay"></div>
-      <p>Use this code to track your service status anytime.</p>
-      <div style="display:flex;gap:1rem;justify-content:center;flex-wrap:wrap">
-        <a href="/tracking" class="btn btn-primary"><i class="fas fa-map-marker-alt"></i> Track Now</a>
-        <button class="btn btn-outline" onclick="document.getElementById('successModal').style.display='none'">Close</button>
+<div class="container py-4">
+  <div id="alertBox"></div>
+  <div class="row g-4">
+    <div class="col-lg-8">
+      <div class="ac-card">
+        <form id="bookingForm" onsubmit="submitBooking(event)">
+          <div class="row g-3">
+            <div class="col-md-6">
+              <label class="form-label small fw-semibold">Select Registered Vehicle</label>
+              <select class="form-select" id="bVehicleId" onchange="onVehicleSelect()">
+                <option value="">-- Enter Vehicle Number Manually --</option>
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label small fw-semibold">Vehicle Registration Number *</label>
+              <input class="form-control text-uppercase" id="bVehicleNo" placeholder="e.g. TS09EX4512" required>
+            </div>
+
+            <div class="col-12">
+              <label class="form-label small fw-semibold">Select Service(s) *</label>
+              <div id="servicesChecklist" class="row g-2 p-2 border rounded" style="max-height:260px;overflow-y:auto">
+                <div class="col-12 text-muted small">Loading service catalogue...</div>
+              </div>
+            </div>
+
+            <div class="col-md-6">
+              <label class="form-label small fw-semibold">Select Verified Service Centre *</label>
+              <select class="form-select" id="bGarageId" required onchange="loadSlots()"></select>
+            </div>
+            <div class="col-md-3">
+              <label class="form-label small fw-semibold">Preferred Date *</label>
+              <input type="date" class="form-control" id="bDate" required onchange="loadSlots()">
+            </div>
+            <div class="col-md-3">
+              <label class="form-label small fw-semibold">Time Slot *</label>
+              <select class="form-select" id="bSlot" required>
+                <option value="09:00 AM">09:00 AM</option>
+                <option value="11:00 AM">11:00 AM</option>
+                <option value="02:00 PM">02:00 PM</option>
+                <option value="04:00 PM">04:00 PM</option>
+              </select>
+            </div>
+
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold">Current Odometer (km)</label>
+              <input type="number" class="form-control" id="bOdometer" min="0" value="0">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold">Service Mode</label>
+              <select class="form-select" id="bMode" onchange="togglePickupAddr()">
+                <option value="garage_visit">Garage Visit</option>
+                <option value="pickup_drop">Pickup & Drop</option>
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold">Upload Photos (Optional)</label>
+              <input type="file" class="form-control" id="bPhotos" accept="image/*" multiple>
+            </div>
+
+            <div class="col-12" id="pickupAddrWrap" style="display:none">
+              <label class="form-label small fw-semibold">Pickup & Drop Address *</label>
+              <input class="form-control" id="bPickupAddr" placeholder="House/Flat, Street, Landmark, City">
+            </div>
+
+            <div class="col-12">
+              <label class="form-label small fw-semibold">Describe Symptoms / Additional Notes</label>
+              <textarea class="form-control" id="bNotes" rows="2" placeholder="Any noises, vibrations, warning lights, or special instructions..."></textarea>
+            </div>
+
+            <div class="col-12 text-end">
+              <button class="btn btn-primary rounded-pill px-5 py-2 fw-bold" type="submit"><i class="fas fa-calendar-check me-2"></i>Confirm Service Booking</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div class="col-lg-4">
+      <div class="ac-card mb-4">
+        <h5 class="fw-bold mb-3"><i class="fas fa-receipt text-primary me-2"></i>Estimated Summary</h5>
+        <div id="bSummaryItems" class="small text-muted mb-3">Select one or more services to see indicative pricing.</div>
+        <div class="d-flex justify-content-between border-top pt-2 fw-bold">
+          <span>Indicative Estimate</span>
+          <span class="text-primary fs-5" id="bEstTotal">₹0</span>
+        </div>
+        <small class="text-muted d-block mt-2">Final repair quotation will be confirmed after mechanic inspection and requires your approval.</small>
+      </div>
+
+      <div class="ac-card" id="bAiRecommendCard" style="display:none">
+        <h6 class="fw-bold mb-2"><i class="fas fa-brain text-info me-1"></i> AI Recommended for Selected Vehicle</h6>
+        <div id="bAiRecommendList" class="small"></div>
       </div>
     </div>
   </div>
 </div>
 {% endblock %}
+
 {% block scripts %}
 <script>
-document.addEventListener('DOMContentLoaded',async()=>{
-  checkAuthRedirect();
-  // Set min date to today
-  const today=new Date().toISOString().split('T')[0];
-  document.getElementById('schedDate').min=today;
-  // Load services
-  const res=await fetchJSON('/api/services');
-  if(res.data){
-    const sel=document.getElementById('serviceId');
-    res.data.forEach(s=>{
-      sel.innerHTML+=`<option value="${s.id}" data-price="${s.price}" data-dur="${s.duration_mins}" data-desc="${s.description||''}">${s.name} — ₹${s.price.toLocaleString('en-IN')}</option>`;
-    });
-  }
-});
+let servicesList = [];
+let vehiclesList = [];
 
-document.getElementById('serviceId').addEventListener('change',function(){
-  const opt=this.options[this.selectedIndex];
-  const detail=document.getElementById('serviceDetail');
-  if(!opt.value){ detail.style.display='none'; return; }
-  detail.style.display='block';
-  detail.innerHTML=`<div class="svc-detail-inner">
-    <span class="price">₹${parseInt(opt.dataset.price).toLocaleString('en-IN')}</span>
-    <span class="duration"><i class="fas fa-clock"></i> ${opt.dataset.dur} mins</span>
-    <p>${opt.dataset.desc}</p>
-  </div>`;
-});
+async function initBooking() {
+  const today = new Date().toISOString().split('T')[0];
+  document.getElementById('bDate').min = today;
+  document.getElementById('bDate').value = today;
 
-document.getElementById('mileage').addEventListener('change',async function(){
-  const km=parseInt(this.value)||0;
-  if(km<1000) return;
-  const res=await fetchJSON(`/api/bookings/recommend?mileage=${km}`);
-  const card=document.getElementById('recommendCard');
-  if(res.data&&res.data.length){
-    card.style.display='block';
-    document.getElementById('recommendList').innerHTML=res.data.map(s=>`
-      <div class="rec-item" onclick="document.getElementById('serviceId').value='${s.id}';document.getElementById('serviceId').dispatchEvent(new Event('change'))">
-        <b>${s.name}</b> — ₹${s.price.toLocaleString('en-IN')}
-      </div>
-    `).join('');
-  }
-});
+  const [sRes, gRes, vRes] = await Promise.all([fetchJSON('/api/services'), fetchJSON('/api/garages'), fetchJSON('/api/vehicles')]);
+  servicesList = sRes.data || [];
+  vehiclesList = vRes.data || [];
+  const garages = gRes.data || [];
 
-async function submitBooking(){
-  const res=await api('/api/bookings',{
-    service_id:parseInt(val('serviceId')),
-    vehicle_number:val('vehicleNo'),
-    mileage:parseInt(val('mileage'))||0,
-    notes:val('notes'),
-    scheduled_date:val('schedDate')
-  });
-  if(res.success){
-    document.getElementById('trackingCodeDisplay').textContent=res.data.tracking_code;
-    document.getElementById('successModal').style.display='flex';
-  } else {
-    showAlert(res.message||'Booking failed','error');
+  document.getElementById('servicesChecklist').innerHTML = servicesList.map(s => `
+    <div class="col-md-6">
+      <label class="d-flex align-items-start gap-2 p-2 border rounded h-100 cursor-pointer">
+        <input type="checkbox" class="form-check-input mt-1 svc-chk" value="${s.id}" onchange="updateEstimate()">
+        <div class="small">
+          <div class="fw-semibold">${esc(s.name)}</div>
+          <div class="text-muted">${fmtINR(s.base_price)} • ${esc(s.estimated_duration || '2 hrs')}</div>
+        </div>
+      </label>
+    </div>
+  `).join('');
+
+  document.getElementById('bGarageId').innerHTML = garages.map(g =>
+    `<option value="${g.id}">${esc(g.name)} (${esc(g.city)}) ★ ${Number(g.rating_avg || 0).toFixed(1)}</option>`
+  ).join('');
+
+  document.getElementById('bVehicleId').innerHTML = '<option value="">-- Enter Vehicle Number Manually --</option>' +
+    vehiclesList.map(v => `<option value="${v.id}">${esc(v.brand)} ${esc(v.model)} (${esc(v.reg_number)})</option>`).join('');
+
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('vehicle_id')) { document.getElementById('bVehicleId').value = qs.get('vehicle_id'); onVehicleSelect(); }
+  if (qs.get('garage_id')) document.getElementById('bGarageId').value = qs.get('garage_id');
+  loadSlots();
+}
+
+async function onVehicleSelect() {
+  const vid = Number(val('bVehicleId'));
+  const v = vehiclesList.find(x => x.id === vid);
+  if (v) {
+    document.getElementById('bVehicleNo').value = v.reg_number;
+    document.getElementById('bOdometer').value = v.current_odometer || 0;
+    const mRes = await fetchJSON(`/api/vehicles/${vid}/maintenance`);
+    const recs = (mRes.data || []).filter(p => p.status === 'red' || p.status === 'yellow');
+    const card = document.getElementById('bAiRecommendCard');
+    if (recs.length) {
+      card.style.display = 'block';
+      document.getElementById('bAiRecommendList').innerHTML = recs.slice(0, 4).map(r =>
+        `<div class="py-1 border-bottom"><strong>${esc(r.title || r.component)}</strong> <span class="badge bg-warning text-dark">${esc(r.status)}</span></div>`
+      ).join('');
+    } else {
+      card.style.display = 'none';
+    }
   }
 }
+
+function togglePickupAddr() {
+  document.getElementById('pickupAddrWrap').style.display = val('bMode') === 'pickup_drop' ? 'block' : 'none';
+}
+
+function updateEstimate() {
+  const checked = Array.from(document.querySelectorAll('.svc-chk:checked')).map(c => Number(c.value));
+  const selected = servicesList.filter(s => checked.includes(s.id));
+  const total = selected.reduce((a, b) => a + Number(b.base_price || 0), 0);
+  document.getElementById('bSummaryItems').innerHTML = selected.length
+    ? selected.map(s => `<div class="d-flex justify-content-between py-1 border-bottom"><span>${esc(s.name)}</span><span>${fmtINR(s.base_price)}</span></div>`).join('')
+    : 'Select one or more services to see indicative pricing.';
+  document.getElementById('bEstTotal').textContent = fmtINR(total);
+}
+
+async function loadSlots() {
+  const gid = val('bGarageId'), dt = val('bDate');
+  if (!gid || !dt) return;
+  const res = await fetchJSON(`/api/garages/${gid}/slots?date=${dt}`);
+  if (res.success && Array.isArray(res.data) && res.data.length) {
+    document.getElementById('bSlot').innerHTML = res.data.map(sl =>
+      `<option value="${esc(sl.time_slot)}" ${sl.is_available ? '' : 'disabled'}>${esc(sl.time_slot)} ${sl.is_available ? `(${sl.remaining} left)` : '(Full)'}</option>`
+    ).join('');
+  }
+}
+
+async function submitBooking(e) {
+  e.preventDefault();
+  const checked = Array.from(document.querySelectorAll('.svc-chk:checked')).map(c => c.value);
+  if (!checked.length) return toast('Please select at least one service.', 'error');
+
+  const fd = new FormData();
+  checked.forEach(id => fd.append('service_ids', id));
+  if (val('bVehicleId')) fd.append('vehicle_id', val('bVehicleId'));
+  fd.append('vehicle_number', val('bVehicleNo').toUpperCase());
+  fd.append('garage_id', val('bGarageId'));
+  fd.append('scheduled_date', val('bDate'));
+  fd.append('time_slot', val('bSlot'));
+  fd.append('odometer', val('bOdometer') || 0);
+  fd.append('service_mode', val('bMode'));
+  fd.append('pickup_address', val('bPickupAddr'));
+  fd.append('notes', val('bNotes'));
+  Array.from(document.getElementById('bPhotos').files || []).slice(0, 4).forEach(f => fd.append('photos', f));
+
+  const res = await api('/api/bookings', fd, 'POST');
+  if (res.success) {
+    toast(res.message || 'Booking confirmed!', 'success');
+    setTimeout(() => { location.href = '/tracking?code=' + encodeURIComponent(res.data?.booking_code || ''); }, 900);
+  } else {
+    showAlert(res.message || 'Booking failed', 'error');
+  }
+}
+
+initBooking();
 </script>
 {% endblock %}

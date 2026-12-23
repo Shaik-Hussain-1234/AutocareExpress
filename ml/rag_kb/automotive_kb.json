@@ -1,0 +1,44 @@
+[
+  {
+    "id": "kb-overheating",
+    "topic": "Engine Overheating",
+    "keywords": ["overheat", "temperature", "coolant", "steam", "radiator", "hot"],
+    "safety_warning": true,
+    "content": "If the temperature gauge enters red or steam emerges from the bonnet, pull over safely, switch off the engine, and wait at least 30 minutes before inspecting. Never open a hot radiator cap. Request emergency roadside towing if coolant is leaking."
+  },
+  {
+    "id": "kb-brakes",
+    "topic": "Brake Noise or Spongy Pedal",
+    "keywords": ["brake", "squeak", "grinding", "pedal", "abs", "stop"],
+    "safety_warning": true,
+    "content": "Squeaking or grinding brakes indicate worn brake pads or scored brake discs. A spongy pedal indicates air or low DOT-4 brake fluid. Stop safely and request roadside assistance if braking distance feels compromised."
+  },
+  {
+    "id": "kb-battery",
+    "topic": "Battery & Starting Trouble",
+    "keywords": ["battery", "start", "crank", "alternator", "dim", "dead"],
+    "safety_warning": false,
+    "content": "Slow cranking, clicking sounds, or dim headlights often indicate a weak 12V battery or alternator charging fault. Typical passenger car batteries last 3 years in Indian climates."
+  },
+  {
+    "id": "kb-oil",
+    "topic": "Engine Oil & Filter Interval",
+    "keywords": ["oil", "5w30", "10w40", "lubricant", "engine oil", "service interval"],
+    "safety_warning": false,
+    "content": "Most petrol and diesel passenger cars require engine oil and oil filter replacement every 10,000 km or 12 months, whichever comes first. Driving without oil pressure causes severe engine damage."
+  },
+  {
+    "id": "kb-towing",
+    "topic": "Emergency Roadside Assistance & Towing",
+    "keywords": ["tow", "towing", "breakdown", "accident", "flat tyre", "stuck", "sos", "emergency"],
+    "safety_warning": true,
+    "content": "Use the SOS / Request Towing button to select your vehicle, emergency category, pickup location, and an available towing-enabled registered garage. If anyone is injured or in immediate road danger, call local emergency services (112) first."
+  },
+  {
+    "id": "kb-warranty",
+    "topic": "Service & Spare Parts Warranty",
+    "keywords": ["warranty", "guarantee", "return", "replacement", "refund"],
+    "safety_warning": false,
+    "content": "Completed services include garage workmanship warranty recorded on your invoice, and eligible spare parts carry manufacturer/seller warranty and return windows displayed on each product page."
+  }
+]

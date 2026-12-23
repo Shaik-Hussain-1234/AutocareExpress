@@ -1,0 +1,8 @@
+{
+  "name": "AutoCare Express",
+  "short_name": "AutoCare",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0B162C",
+  "theme_color": "#0B162C"
+}

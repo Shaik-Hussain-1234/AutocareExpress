@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% block title %}Nearby Mechanics & Garages – AutoCare Express{% endblock %}
+{% block content %}
+<div class="page-banner">
+  <div class="container d-flex flex-wrap justify-content-between align-items-center gap-3">
+    <div>
+      <h2 class="fw-bold mb-1">Nearby Registered Mechanics &amp; Service Centres</h2>
+      <p class="mb-0 text-secondary" id="nmLocBanner">Confirm your location to sort workshops by distance and availability.</p>
+    </div>
+    <button class="btn btn-primary" onclick="openLocationModal()"><i class="fas fa-location-crosshairs me-1"></i> Change Location</button>
+  </div>
+</div>
+
+<div class="container py-4">
+  <div class="ac-card mb-4">
+    <div class="row g-2 align-items-end">
+      <div class="col-md-3">
+        <label class="form-label small fw-semibold">Search City, Area or Garage</label>
+        <input class="form-control" id="gSearch" placeholder="Search..." oninput="loadGarages()">
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Service / Brand</label>
+        <input class="form-control" id="gSpec" placeholder="Brake, Engine..." oninput="loadGarages()">
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Search Radius</label>
+        <select class="form-select" id="gDist" onchange="loadGarages()">
+          <option value="">Any Distance</option>
+          <option value="2">Within 2 km</option>
+          <option value="5">Within 5 km</option>
+          <option value="10">Within 10 km</option>
+          <option value="20">Within 20 km</option>
+          <option value="50">Within 50 km</option>
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Sort By</label>
+        <select class="form-select" id="gSort" onchange="loadGarages()">
+          <option value="distance">Nearest First</option>
+          <option value="rating">Highest Rated</option>
+        </select>
+      </div>
+      <div class="col-md-3 d-flex flex-wrap gap-3 pb-2">
+        <div class="form-check"><input class="form-check-input" type="checkbox" id="gTowing" onchange="loadGarages()"><label class="form-check-label small" for="gTowing">Towing</label></div>
+        <div class="form-check"><input class="form-check-input" type="checkbox" id="gOpen" onchange="loadGarages()"><label class="form-check-label small" for="gOpen">Open Now</label></div>
+        <div class="form-check"><input class="form-check-input" type="checkbox" id="gVerified" onchange="loadGarages()"><label class="form-check-label small" for="gVerified">Verified</label></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mobile List/Map Toggle -->
+  <ul class="nav nav-pills mb-3 d-lg-none" role="tablist">
+    <li class="nav-item"><button class="nav-link active" onclick="switchMobileTab('list', this)">List View</button></li>
+    <li class="nav-item"><button class="nav-link" onclick="switchMobileTab('map', this)">Map View</button></li>
+  </ul>
+
+  <div class="row g-4">
+    <div class="col-lg-6" id="listCol">
+      <div id="garagesList" class="d-grid gap-3" style="max-height:560px;overflow-y:auto"></div>
+    </div>
+    <div class="col-lg-6 d-none d-lg-block" id="mapCol">
+      <div id="garageMap" class="rounded-4 border shadow-sm" style="height:560px;z-index:1"></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+let map = L.map('garageMap').setView([20.5937, 78.9629], 5);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+let markersLayer = L.layerGroup().addTo(map);
+
+function switchMobileTab(mode, btn) {
+  document.querySelectorAll('.nav-pills .nav-link').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('listCol').classList.toggle('d-none', mode !== 'list');
+  document.getElementById('mapCol').classList.toggle('d-none', mode !== 'map');
+  if (mode === 'map') setTimeout(() => map.invalidateSize(), 150);
+}
+
+async function loadGarages() {
+  const loc = getSavedLocation();
+  if (loc && loc.label) {
+    document.getElementById('nmLocBanner').textContent = `Service Location: ${loc.label}`;
+  }
+  const params = new URLSearchParams();
+  if (val('gSearch')) params.set('q', val('gSearch'));
+  else if (loc && loc.city && !loc.lat) params.set('q', loc.city);
+  if (val('gSpec')) params.set('specialization', val('gSpec'));
+  if (val('gDist')) params.set('max_distance', val('gDist'));
+  params.set('sort', val('gSort'));
+  if (document.getElementById('gTowing').checked) params.set('towing', 'true');
+  if (document.getElementById('gOpen').checked) params.set('available', 'true');
+  if (document.getElementById('gVerified').checked) params.set('verified', 'true');
+  if (loc && loc.lat && loc.lng) {
+    params.set('lat', loc.lat); params.set('lng', loc.lng);
+    map.setView([loc.lat, loc.lng], 12);
+  }
+
+  const res = await fetchJSON('/api/garages?' + params.toString());
+  const list = res.data || [];
+  markersLayer.clearLayers();
+  if (loc && loc.lat && loc.lng) {
+    L.circleMarker([loc.lat, loc.lng], { radius: 8, color: '#2563EB', fillOpacity: 0.9 }).bindPopup('Your Service Location').addTo(markersLayer);
+  }
+
+  const box = document.getElementById('garagesList');
+  if (!list.length) {
+    box.innerHTML = `<div class="ac-card text-center py-5">
+      <h6 class="fw-bold">No Registered Mechanics Found</h6>
+      <p class="small text-muted mb-3">Try expanding your search radius or clearing location filters.</p>
+      <button class="btn btn-sm btn-outline-primary" onclick="document.getElementById('gDist').value='';document.getElementById('gSearch').value='';loadGarages()">Show All Registered Garages</button>
+    </div>`;
+    return;
+  }
+
+  box.innerHTML = list.map(g => {
+    if (g.lat && g.lng) {
+      L.marker([g.lat, g.lng]).bindPopup(`<strong>${esc(g.name)}</strong><br>${esc(g.address)}`).addTo(markersLayer);
+    }
+    return `<div class="ac-card ac-card-hover">
+      <div class="d-flex justify-content-between align-items-start mb-1">
+        <div>
+          <span class="badge bg-primary bg-opacity-10 text-primary mb-1">Registered AutoCare Partner</span>
+          <h5 class="fw-bold mb-0">${esc(g.name)} ${g.is_verified ? '<i class="fas fa-check-circle text-primary small" title="Verified Business"></i>' : ''}</h5>
+          <small class="text-muted">${esc(g.address)}, ${esc(g.city)}</small>
+        </div>
+        <span class="badge bg-success">${Number(g.rating_avg || 0).toFixed(1)} ★</span>
+      </div>
+      <div class="small text-muted my-2">
+        ${g.distance_km !== undefined ? `<strong class="text-primary">${g.distance_km} km</strong> • ` : ''}
+        ${esc(g.opening_time || '09:00 AM')} – ${esc(g.closing_time || '08:00 PM')}
+        ${g.offers_towing ? ' • <span class="badge bg-danger">Towing Ready</span>' : ''}
+      </div>
+      <div class="small mb-3">Specialisations: ${esc(g.specializations || 'Multi-brand service')}</div>
+      <div class="d-flex flex-wrap gap-2">
+        <a href="/booking?garage_id=${g.id}" class="btn btn-sm btn-primary">Book Now</a>
+        ${g.offers_towing ? `<a href="/roadside?garage_id=${g.id}" class="btn btn-sm btn-outline-danger">Request Towing</a>` : ''}
+        ${g.lat && g.lng ? `<a href="https://www.openstreetmap.org/directions?to=${g.lat},${g.lng}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary">Directions</a>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+window.addEventListener('ac:location-changed', loadGarages);
+loadGarages();
+</script>
+{% endblock %}

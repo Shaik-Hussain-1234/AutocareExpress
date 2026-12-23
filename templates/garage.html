@@ -1,0 +1,335 @@
+{% extends "base.html" %}
+{% block title %}My Garage & Document Wallet - AutoCare Express{% endblock %}
+{% block content %}
+<div class="page-banner">
+  <div class="container d-flex flex-wrap justify-content-between align-items-center gap-3">
+    <div>
+      <h2 class="fw-bold mb-1"><i class="fas fa-car me-2 text-info"></i>My Garage & Document Wallet</h2>
+      <p class="mb-0 text-white-50">Manage your registered vehicles, odometer logs, insurance/PUC dates, and private documents</p>
+    </div>
+    <div class="d-flex gap-2">
+      <button class="btn btn-primary rounded-pill px-4" onclick="openAddVehicleModal()"><i class="fas fa-plus me-1"></i> Add Vehicle</button>
+      <a href="/booking" class="btn btn-outline-light rounded-pill px-4"><i class="fas fa-calendar-plus me-1"></i> Book Service</a>
+    </div>
+  </div>
+</div>
+
+<div class="container py-4">
+  <div id="alertBox"></div>
+  <div class="row g-4" id="vehiclesGrid">
+    <div class="col-12"><div class="ac-card text-center py-5 text-muted"><i class="fas fa-spinner fa-spin me-2"></i>Loading your vehicles...</div></div>
+  </div>
+</div>
+
+<!-- Add / Edit Vehicle Modal -->
+<div class="modal fade" id="vehicleModal" tabindex="-1">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title fw-bold" id="vehicleModalTitle">Register Vehicle</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <form id="vehicleForm" onsubmit="saveVehicle(event)">
+          <input type="hidden" id="vEditId">
+          <div class="row g-3">
+            <div class="col-12"><h6 class="fw-bold text-primary border-bottom pb-1">Owner Details</h6></div>
+            <div class="col-md-4"><label class="form-label">Owner Full Name *</label><input class="form-control" id="vOwnerName" required></div>
+            <div class="col-md-4"><label class="form-label">Owner Phone</label><input class="form-control" id="vOwnerPhone" placeholder="10-digit mobile"></div>
+            <div class="col-md-4"><label class="form-label">Owner Email</label><input type="email" class="form-control" id="vOwnerEmail"></div>
+            <div class="col-12"><label class="form-label">Billing Address</label><input class="form-control" id="vBillingAddress"></div>
+
+            <div class="col-12 mt-3"><h6 class="fw-bold text-primary border-bottom pb-1">Vehicle Specifications</h6></div>
+            <div class="col-md-4"><label class="form-label">Registration Number *</label><input class="form-control text-uppercase" id="vRegNumber" placeholder="TS09EX4512" required></div>
+            <div class="col-md-4"><label class="form-label">Manufacturer / Brand *</label><input class="form-control" id="vBrand" placeholder="Hyundai, Maruti, Tata..." required></div>
+            <div class="col-md-4"><label class="form-label">Model *</label><input class="form-control" id="vModel" placeholder="i20, Swift, Nexon..." required></div>
+            <div class="col-md-3"><label class="form-label">Variant</label><input class="form-control" id="vVariant" placeholder="Asta, ZXi, XZ+"></div>
+            <div class="col-md-3"><label class="form-label">Mfg Year *</label><input type="number" class="form-control" id="vMfgYear" min="1985" max="2030" value="2022" required></div>
+            <div class="col-md-3"><label class="form-label">Reg Year</label><input type="number" class="form-control" id="vRegYear" min="1985" max="2030" value="2022"></div>
+            <div class="col-md-3"><label class="form-label">Colour</label><input class="form-control" id="vColor" placeholder="Silver"></div>
+            <div class="col-md-3"><label class="form-label">Fuel Type</label><select class="form-select" id="vFuel"><option value="petrol">Petrol</option><option value="diesel">Diesel</option><option value="cng">CNG</option><option value="electric">Electric</option><option value="hybrid">Hybrid</option></select></div>
+            <div class="col-md-3"><label class="form-label">Transmission</label><select class="form-select" id="vTrans"><option value="manual">Manual</option><option value="automatic">Automatic</option><option value="cvt">CVT</option><option value="dct">DCT</option><option value="amt">AMT</option></select></div>
+            <div class="col-md-3"><label class="form-label">Engine CC</label><input type="number" class="form-control" id="vEngineCc" placeholder="1197"></div>
+            <div class="col-md-3"><label class="form-label">Odometer (km)</label><input type="number" class="form-control" id="vOdometer" min="0" value="0"></div>
+            <div class="col-md-4"><label class="form-label">Driving Frequency</label><select class="form-select" id="vFreq"><option value="light">Light (&lt;500 km/mo)</option><option value="moderate" selected>Moderate (500-1500 km/mo)</option><option value="heavy">Heavy (&gt;1500 km/mo)</option></select></div>
+            <div class="col-md-4"><label class="form-label">Purchase Date</label><input type="date" class="form-control" id="vPurchaseDate"></div>
+            <div class="col-md-4"><label class="form-label">Preferred Garage</label><select class="form-select" id="vPrefGarage"><option value="">-- Any Verified Garage --</option></select></div>
+
+            <div class="col-12 mt-3"><h6 class="fw-bold text-primary border-bottom pb-1">Service, Insurance & PUC</h6></div>
+            <div class="col-md-4"><label class="form-label">Previous Service Date</label><input type="date" class="form-control" id="vLastSvcDate"></div>
+            <div class="col-md-4"><label class="form-label">Next Scheduled Service</label><input type="date" class="form-control" id="vNextSvcDate"></div>
+            <div class="col-md-4"><label class="form-label">Insurance Provider</label><input class="form-control" id="vInsProvider" placeholder="HDFC ERGO, ICICI Lombard..."></div>
+            <div class="col-md-4"><label class="form-label">Insurance Expiry</label><input type="date" class="form-control" id="vInsExpiry"></div>
+            <div class="col-md-4"><label class="form-label">PUC Expiry</label><input type="date" class="form-control" id="vPucExpiry"></div>
+            <div class="col-md-4"><label class="form-label">Warranty Info</label><input class="form-control" id="vWarrantyInfo" placeholder="e.g. 3 yr OEM warranty"></div>
+            <div class="col-12"><div class="form-check"><input class="form-check-input" type="checkbox" id="vIsPrimary"><label class="form-check-label" for="vIsPrimary">Set as Primary Vehicle</label></div></div>
+          </div>
+          <div class="mt-4 text-end">
+            <button type="button" class="btn btn-outline-secondary rounded-pill px-4 me-2" data-bs-dismiss="modal">Cancel</button>
+            <button type="submit" class="btn btn-primary rounded-pill px-4">Save Vehicle</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Document Wallet Modal -->
+<div class="modal fade" id="docModal" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title fw-bold"><i class="fas fa-folder-open text-primary me-2"></i>Private Document Wallet – <span id="docVehLabel"></span></h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <form id="docUploadForm" onsubmit="uploadDocument(event)" class="row g-2 mb-4 p-3 rounded border">
+          <input type="hidden" id="docVehicleId">
+          <div class="col-md-3">
+            <select class="form-select form-select-sm" id="docType" required>
+              <option value="rc">Registration Certificate (RC)</option>
+              <option value="insurance">Insurance Policy</option>
+              <option value="puc">PUC Certificate</option>
+              <option value="purchase_invoice">Purchase Invoice</option>
+              <option value="warranty">Warranty Document</option>
+              <option value="service_invoice">Previous Service Invoice</option>
+            </select>
+          </div>
+          <div class="col-md-3"><input class="form-control form-control-sm" id="docTitle" placeholder="Document Title" required></div>
+          <div class="col-md-2"><input type="date" class="form-control form-control-sm" id="docExpiry" title="Expiry Date"></div>
+          <div class="col-md-4"><input type="file" class="form-control form-control-sm" id="docFile" accept=".pdf,.png,.jpg,.jpeg,.webp" required></div>
+          <div class="col-12 d-flex justify-content-between align-items-center mt-2">
+            <small class="text-muted"><i class="fas fa-lock me-1"></i>Stored privately; never exposed via public URLs.</small>
+            <button class="btn btn-sm btn-primary rounded-pill px-3" type="submit"><i class="fas fa-upload me-1"></i> Upload Document</button>
+          </div>
+        </form>
+        <div id="docList"></div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let vehiclesCache = [];
+let garagesCache = [];
+
+async function initGarage() {
+  const [vRes, gRes, meRes] = await Promise.all([fetchJSON('/api/vehicles'), fetchJSON('/api/garages'), fetchJSON('/api/me')]);
+  vehiclesCache = vRes.data || [];
+  garagesCache = gRes.data || [];
+  const gSel = document.getElementById('vPrefGarage');
+  gSel.innerHTML = '<option value="">-- Any Verified Garage --</option>' + garagesCache.map(g => `<option value="${g.id}">${esc(g.name)} (${esc(g.city)})</option>`).join('');
+  if (meRes.logged_in && meRes.user) {
+    document.getElementById('vOwnerName').value = meRes.user.name || '';
+    document.getElementById('vOwnerPhone').value = meRes.user.phone || '';
+    document.getElementById('vOwnerEmail').value = meRes.user.email || '';
+  }
+  renderVehicles();
+}
+
+function renderVehicles() {
+  const grid = document.getElementById('vehiclesGrid');
+  if (!vehiclesCache.length) {
+    grid.innerHTML = `<div class="col-12"><div class="ac-card text-center py-5">
+      <i class="fas fa-car-side fa-3x text-muted mb-3"></i>
+      <h5>No Vehicles Registered Yet</h5>
+      <p class="text-muted mb-3">Add your car or two-wheeler to unlock predictive maintenance, digital health reports, and compatible spare parts.</p>
+      <button class="btn btn-primary rounded-pill px-4" onclick="openAddVehicleModal()"><i class="fas fa-plus me-1"></i> Register First Vehicle</button>
+    </div></div>`;
+    return;
+  }
+  grid.innerHTML = vehiclesCache.map(v => `
+    <div class="col-lg-6">
+      <div class="ac-card h-100 d-flex flex-column justify-content-between">
+        <div>
+          <div class="d-flex justify-content-between align-items-start mb-3">
+            <div>
+              <span class="badge ${v.is_primary ? 'bg-primary' : 'bg-secondary'} mb-1">${v.is_primary ? 'Primary Vehicle' : 'Registered'}</span>
+              <h4 class="fw-bold mb-0">${esc(v.brand)} ${esc(v.model)} <small class="text-muted fw-normal">${esc(v.variant || '')}</small></h4>
+              <span class="badge bg-dark font-monospace mt-1">${esc(v.reg_number)}</span>
+            </div>
+            <div class="dropdown">
+              <button class="btn btn-sm btn-outline-secondary rounded-pill" data-bs-toggle="dropdown"><i class="fas fa-ellipsis-v"></i></button>
+              <ul class="dropdown-menu dropdown-menu-end">
+                <li><a class="dropdown-item" href="/vehicles/${v.id}"><i class="fas fa-id-card me-2"></i>Digital Profile & Health</a></li>
+                <li><button class="dropdown-item" onclick="editVehicle(${v.id})"><i class="fas fa-edit me-2"></i>Edit Details</button></li>
+                ${!v.is_primary ? `<li><button class="dropdown-item" onclick="setPrimary(${v.id})"><i class="fas fa-star me-2"></i>Set as Primary</button></li>` : ''}
+                <li><button class="dropdown-item text-danger" onclick="deleteVehicle(${v.id})"><i class="fas fa-trash me-2"></i>Remove Vehicle</button></li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="row g-2 small mb-3">
+            <div class="col-6"><span class="text-muted">Owner:</span> <strong>${esc(v.owner_name)}</strong></div>
+            <div class="col-6"><span class="text-muted">Fuel / Trans:</span> <strong class="text-capitalize">${esc(v.fuel_type)} / ${esc(v.transmission_type)}</strong></div>
+            <div class="col-6"><span class="text-muted">Odometer:</span> <strong>${Number(v.current_odometer || 0).toLocaleString('en-IN')} km</strong></div>
+            <div class="col-6"><span class="text-muted">Year:</span> <strong>${v.mfg_year}</strong></div>
+            <div class="col-6"><span class="text-muted">Insurance Expiry:</span> <strong>${esc(v.insurance_expiry || 'Not set')}</strong></div>
+            <div class="col-6"><span class="text-muted">PUC Expiry:</span> <strong>${esc(v.puc_expiry || 'Not set')}</strong></div>
+          </div>
+
+          <div class="input-group input-group-sm mb-3">
+            <span class="input-group-text">Update Odometer (km)</span>
+            <input type="number" class="form-control" id="odo_${v.id}" value="${v.current_odometer || 0}" min="${v.current_odometer || 0}">
+            <button class="btn btn-outline-primary" onclick="updateOdometer(${v.id})">Update</button>
+          </div>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2 pt-2 border-top">
+          <a href="/vehicles/${v.id}" class="btn btn-sm btn-primary rounded-pill"><i class="fas fa-heartbeat me-1"></i> Health & Profile</a>
+          <button class="btn btn-sm btn-outline-primary rounded-pill" onclick="openDocWallet(${v.id}, '${esc(v.brand)} ${esc(v.model)} (${esc(v.reg_number)})')"><i class="fas fa-folder-open me-1"></i> Documents</button>
+          <a href="/booking?vehicle_id=${v.id}" class="btn btn-sm btn-outline-secondary rounded-pill"><i class="fas fa-wrench me-1"></i> Book Service</a>
+          <a href="/parts?vehicle_id=${v.id}" class="btn btn-sm btn-outline-secondary rounded-pill"><i class="fas fa-cogs me-1"></i> Compatible Parts</a>
+        </div>
+      </div>
+    </div>
+  `).join('');
+}
+
+function openAddVehicleModal() {
+  document.getElementById('vehicleForm').reset();
+  document.getElementById('vEditId').value = '';
+  document.getElementById('vehicleModalTitle').textContent = 'Register New Vehicle';
+  new bootstrap.Modal(document.getElementById('vehicleModal')).show();
+}
+
+function editVehicle(id) {
+  const v = vehiclesCache.find(x => x.id === id);
+  if (!v) return;
+  document.getElementById('vEditId').value = v.id;
+  document.getElementById('vehicleModalTitle').textContent = `Edit ${v.brand} ${v.model}`;
+  document.getElementById('vOwnerName').value = v.owner_name || '';
+  document.getElementById('vOwnerPhone').value = v.owner_phone || '';
+  document.getElementById('vOwnerEmail').value = v.owner_email || '';
+  document.getElementById('vBillingAddress').value = v.billing_address || '';
+  document.getElementById('vRegNumber').value = v.reg_number || '';
+  document.getElementById('vBrand').value = v.brand || '';
+  document.getElementById('vModel').value = v.model || '';
+  document.getElementById('vVariant').value = v.variant || '';
+  document.getElementById('vMfgYear').value = v.mfg_year || 2022;
+  document.getElementById('vRegYear').value = v.reg_year || v.mfg_year || 2022;
+  document.getElementById('vColor').value = v.color || '';
+  document.getElementById('vFuel').value = v.fuel_type || 'petrol';
+  document.getElementById('vTrans').value = v.transmission_type || 'manual';
+  document.getElementById('vEngineCc').value = v.engine_cc || '';
+  document.getElementById('vOdometer').value = v.current_odometer || 0;
+  document.getElementById('vFreq').value = v.driving_frequency || 'moderate';
+  document.getElementById('vPurchaseDate').value = v.purchase_date || '';
+  document.getElementById('vPrefGarage').value = v.preferred_garage_id || '';
+  document.getElementById('vLastSvcDate').value = v.last_service_date || '';
+  document.getElementById('vNextSvcDate').value = v.next_scheduled_service_date || '';
+  document.getElementById('vInsProvider').value = v.insurance_provider || '';
+  document.getElementById('vInsExpiry').value = v.insurance_expiry || '';
+  document.getElementById('vPucExpiry').value = v.puc_expiry || '';
+  document.getElementById('vWarrantyInfo').value = v.warranty_info || '';
+  document.getElementById('vIsPrimary').checked = !!v.is_primary;
+  new bootstrap.Modal(document.getElementById('vehicleModal')).show();
+}
+
+async function saveVehicle(e) {
+  e.preventDefault();
+  const id = val('vEditId');
+  const payload = {
+    owner_name: val('vOwnerName'), owner_phone: val('vOwnerPhone'), owner_email: val('vOwnerEmail'),
+    billing_address: val('vBillingAddress'), reg_number: val('vRegNumber').toUpperCase(),
+    brand: val('vBrand'), model: val('vModel'), variant: val('vVariant'),
+    mfg_year: Number(val('vMfgYear')), reg_year: Number(val('vRegYear') || val('vMfgYear')),
+    color: val('vColor'), fuel_type: val('vFuel'), transmission_type: val('vTrans'),
+    engine_cc: val('vEngineCc') ? Number(val('vEngineCc')) : null,
+    current_odometer: Number(val('vOdometer') || 0), driving_frequency: val('vFreq'),
+    purchase_date: val('vPurchaseDate'), preferred_garage_id: val('vPrefGarage') || null,
+    last_service_date: val('vLastSvcDate'), next_scheduled_service_date: val('vNextSvcDate'),
+    insurance_provider: val('vInsProvider'), insurance_expiry: val('vInsExpiry'),
+    puc_expiry: val('vPucExpiry'), warranty_info: val('vWarrantyInfo'),
+    is_primary: document.getElementById('vIsPrimary').checked,
+  };
+  const res = id ? await api(`/api/vehicles/${id}`, payload, 'PUT') : await api('/api/vehicles', payload, 'POST');
+  if (res.success) {
+    toast(res.message, 'success');
+    bootstrap.Modal.getInstance(document.getElementById('vehicleModal')).hide();
+    initGarage();
+  } else {
+    toast(res.message || 'Could not save vehicle', 'error');
+  }
+}
+
+async function updateOdometer(id) {
+  const odo = Number(document.getElementById(`odo_${id}`).value || 0);
+  const res = await api(`/api/vehicles/${id}/odometer`, { current_odometer: odo }, 'POST');
+  toast(res.message || (res.success ? 'Odometer updated' : 'Error'), res.success ? 'success' : 'error');
+  if (res.success) initGarage();
+}
+
+async function setPrimary(id) {
+  const res = await api(`/api/vehicles/${id}/primary`, {}, 'POST');
+  toast(res.message || 'Primary vehicle updated', res.success ? 'success' : 'error');
+  if (res.success) initGarage();
+}
+
+async function deleteVehicle(id) {
+  if (!confirm('Remove this vehicle from My Garage?')) return;
+  const res = await api(`/api/vehicles/${id}`, null, 'DELETE');
+  toast(res.message || 'Vehicle removed', res.success ? 'success' : 'error');
+  if (res.success) initGarage();
+}
+
+async function openDocWallet(vid, label) {
+  document.getElementById('docVehicleId').value = vid;
+  document.getElementById('docVehLabel').textContent = label;
+  await loadDocuments(vid);
+  new bootstrap.Modal(document.getElementById('docModal')).show();
+}
+
+async function loadDocuments(vid) {
+  const res = await fetchJSON(`/api/vehicles/${vid}/documents`);
+  const docs = res.data || [];
+  const box = document.getElementById('docList');
+  if (!docs.length) {
+    box.innerHTML = '<div class="text-center text-muted py-3">No documents uploaded yet.</div>';
+    return;
+  }
+  box.innerHTML = docs.map(d => `
+    <div class="d-flex justify-content-between align-items-center p-2 border rounded mb-2">
+      <div>
+        <span class="badge bg-info text-dark text-uppercase me-2">${esc(d.doc_type)}</span>
+        <strong>${esc(d.title)}</strong>
+        <div class="small text-muted">${esc(d.original_filename)} • Expiry: ${esc(d.expiry_date || 'N/A')}</div>
+      </div>
+      <div class="d-flex gap-2">
+        <a href="/api/documents/${d.id}/download" class="btn btn-sm btn-outline-primary rounded-pill"><i class="fas fa-download"></i></a>
+        <button class="btn btn-sm btn-outline-danger rounded-pill" onclick="deleteDoc(${d.id}, ${vid})"><i class="fas fa-trash"></i></button>
+      </div>
+    </div>
+  `).join('');
+}
+
+async function uploadDocument(e) {
+  e.preventDefault();
+  const vid = val('docVehicleId');
+  const fd = new FormData();
+  fd.append('doc_type', val('docType'));
+  fd.append('title', val('docTitle'));
+  fd.append('expiry_date', val('docExpiry'));
+  const fileEl = document.getElementById('docFile');
+  if (fileEl.files[0]) fd.append('file', fileEl.files[0]);
+  const res = await api(`/api/vehicles/${vid}/documents`, fd, 'POST');
+  toast(res.message || 'Uploaded', res.success ? 'success' : 'error');
+  if (res.success) {
+    document.getElementById('docUploadForm').reset();
+    document.getElementById('docVehicleId').value = vid;
+    loadDocuments(vid);
+  }
+}
+
+async function deleteDoc(did, vid) {
+  if (!confirm('Delete this document permanently?')) return;
+  const res = await api(`/api/documents/${did}`, null, 'DELETE');
+  toast(res.message || 'Deleted', res.success ? 'success' : 'error');
+  if (res.success) loadDocuments(vid);
+}
+
+initGarage();
+</script>
+{% endblock %}

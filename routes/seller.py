@@ -1,0 +1,141 @@
+from decimal import Decimal
+from flask import Blueprint, jsonify, request, session
+from auth_utils import role_required, sanitize, slugify
+from extensions import db
+from models import Order, OrderItem, Product, ReturnRequest, Review, SellerProfile, Shipment, ShipmentEvent
+from services.notification_service import notify_user
+
+seller_bp = Blueprint("seller", __name__)
+
+
+@seller_bp.route("/api/seller/dashboard", methods=["GET"])
+@role_required("seller")
+def api_seller_dashboard():
+    uid = session["user_id"]
+    sp = SellerProfile.query.filter_by(user_id=uid).first()
+    products = Product.query.filter_by(seller_id=uid, is_active=True).all()
+    order_ids = [oi.order_id for oi in OrderItem.query.filter_by(seller_id=uid).all()]
+    orders = Order.query.filter(Order.id.in_(order_ids)).order_by(Order.created_at.desc()).all() if order_ids else []
+    returns = ReturnRequest.query.filter_by(seller_id=uid).all()
+    earnings = sum(float(o.total_amount) for o in orders if o.payment_status == "paid")
+
+    return jsonify({
+        "success": True,
+        "data": {
+            "profile": {"store_name": sp.store_name if sp else "Seller Store", "verification_status": sp.verification_status if sp else "pending"},
+            "stats": {
+                "total_products": len(products),
+                "low_stock_count": sum(1 for p in products if p.stock_quantity <= (p.low_stock_threshold or 5)),
+                "pending_orders": sum(1 for o in orders if o.order_status in ("placed", "confirmed")),
+                "total_earnings": round(earnings, 2),
+            },
+            "products": [{"id": p.id, "name": p.name, "sku": p.sku, "selling_price": float(p.selling_price), "stock_quantity": p.stock_quantity} for p in products],
+            "orders": [{"id": o.id, "order_number": o.order_number, "order_status": o.order_status, "total_amount": float(o.total_amount)} for o in orders],
+            "returns": [{"id": r.id, "order_id": r.order_id, "status": r.status, "reason": r.reason} for r in returns],
+        },
+    })
+
+
+@seller_bp.route("/api/seller/profile", methods=["GET", "PUT"])
+@role_required("seller")
+def api_seller_profile():
+    sp = SellerProfile.query.filter_by(user_id=session["user_id"]).first()
+    if request.method == "GET":
+        return jsonify({"success": True, "data": {"store_name": sp.store_name if sp else "", "gst_number": sp.gst_number if sp else ""}})
+    data = request.get_json() or {}
+    if sp:
+        for fld in ("store_name", "store_description", "store_address", "city", "state", "pincode", "gst_number"):
+            if fld in data:
+                setattr(sp, fld, sanitize(data[fld]))
+        db.session.commit()
+    return jsonify({"success": True, "message": "Seller profile updated"})
+
+
+@seller_bp.route("/api/seller/products", methods=["POST"])
+@role_required("seller")
+def api_seller_add_product():
+    data = request.get_json() or {}
+    name = sanitize(data.get("name", ""))
+    if not name:
+        return jsonify({"success": False, "message": "Product name is required"}), 400
+    p = Product(
+        seller_id=session["user_id"],
+        category_id=int(data["category_id"]) if data.get("category_id") else None,
+        name=name, slug=slugify(name), brand=sanitize(data.get("brand", "")),
+        oem_part_number=sanitize(data.get("oem_part_number", "")),
+        sku=sanitize(data.get("sku", "")) or None,
+        description=sanitize(data.get("description", "")),
+        selling_price=Decimal(str(data.get("selling_price") or 0)),
+        mrp=Decimal(str(data.get("mrp") or data.get("selling_price") or 0)),
+        gst_rate=Decimal(str(data.get("gst_rate") or 18)),
+        stock_quantity=max(0, int(data.get("stock_quantity") or 0)),
+    )
+    db.session.add(p)
+    db.session.commit()
+    return jsonify({"success": True, "message": "Product added", "data": {"id": p.id, "name": p.name}}), 201
+
+
+@seller_bp.route("/api/seller/products/<int:pid>", methods=["PUT", "DELETE"])
+@role_required("seller")
+def api_seller_manage_product(pid):
+    p = Product.query.filter_by(id=pid, seller_id=session["user_id"]).first()
+    if not p:
+        return jsonify({"success": False, "message": "Product not found"}), 404
+    if request.method == "DELETE":
+        p.is_active = False
+        db.session.commit()
+        return jsonify({"success": True, "message": "Product deleted"})
+    data = request.get_json() or {}
+    if "selling_price" in data:
+        p.selling_price = Decimal(str(data["selling_price"]))
+    if "stock_quantity" in data:
+        p.stock_quantity = max(0, int(data["stock_quantity"]))
+    db.session.commit()
+    return jsonify({"success": True, "message": "Product updated"})
+
+
+@seller_bp.route("/api/seller/orders/<int:oid>/shipment", methods=["POST", "PUT"])
+@role_required("seller")
+def api_seller_update_shipment(oid):
+    sh = Shipment.query.filter_by(order_id=oid, seller_id=session["user_id"]).first()
+    if not sh:
+        return jsonify({"success": False, "message": "Shipment not found"}), 404
+    data = request.get_json() or {}
+    stage = sanitize(data.get("stage", sh.current_stage))
+    sh.current_stage = stage
+    if data.get("courier_partner"):
+        sh.courier_partner = sanitize(data["courier_partner"])
+    if data.get("tracking_number"):
+        sh.tracking_number = sanitize(data["tracking_number"])
+    if data.get("location"):
+        sh.last_location = sanitize(data["location"])
+    db.session.add(ShipmentEvent(shipment_id=sh.id, stage=stage, location=sh.last_location, description=sanitize(data.get("description", "")), source="seller_managed"))
+    o = db.session.get(Order, oid)
+    if o and stage == "Delivered":
+        o.order_status = "delivered"
+    db.session.commit()
+    if o:
+        notify_user(o.user_id, f"Order {o.order_number} shipment update: {stage}", "order", "Shipment Update", "/orders")
+    return jsonify({"success": True, "message": "Shipment updated"})
+
+
+@seller_bp.route("/api/seller/returns/<int:rid>", methods=["PUT"])
+@role_required("seller")
+def api_seller_return(rid):
+    rr = ReturnRequest.query.filter_by(id=rid, seller_id=session["user_id"]).first()
+    if not rr:
+        return jsonify({"success": False, "message": "Return request not found"}), 404
+    rr.status = sanitize((request.get_json() or {}).get("status", "Return approved"))
+    db.session.commit()
+    return jsonify({"success": True, "message": "Return status updated"})
+
+
+@seller_bp.route("/api/seller/reviews/<int:rid>/reply", methods=["POST"])
+@role_required("seller")
+def api_seller_reply_review(rid):
+    r = db.session.get(Review, rid)
+    if not r:
+        return jsonify({"success": False, "message": "Review not found"}), 404
+    r.seller_reply = sanitize((request.get_json() or {}).get("reply", ""))
+    db.session.commit()
+    return jsonify({"success": True, "message": "Reply posted"})

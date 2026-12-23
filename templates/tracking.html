@@ -1,66 +1,164 @@
 {% extends "base.html" %}
-{% block title %}Track Booking - AutoCare Express{% endblock %}
+{% block title %}Real-Time Vehicle Service Tracking - AutoCare Express{% endblock %}
 {% block content %}
-<div class="page-header"><h1><i class="fas fa-map-marker-alt"></i> Track Your Booking</h1><p>Get real-time updates on your vehicle service</p></div>
-<div class="container">
-  <div class="track-search">
-    <input type="text" id="trackCode" placeholder="Enter tracking code (e.g. ACXXXXXXXX)" style="text-transform:uppercase">
-    <button class="btn btn-primary" onclick="doTrack()"><i class="fas fa-search"></i> Track</button>
+<div class="page-banner">
+  <div class="container">
+    <h2 class="fw-bold mb-1"><i class="fas fa-route me-2 text-info"></i>Real-Time Vehicle Service Tracking</h2>
+    <p class="mb-0 text-white-50">Monitor your 19-stage service workflow, inspect digital job cards, and approve repair quotations</p>
   </div>
+</div>
+
+<div class="container py-4">
   <div id="alertBox"></div>
-  <div id="trackResult" style="display:none"></div>
+
+  <div class="ac-card mb-4">
+    <div class="row g-2 align-items-center">
+      <div class="col-md-8">
+        <input class="form-control" id="trackCode" placeholder="Enter Booking Code (e.g. BK-...) or select a booking below">
+      </div>
+      <div class="col-md-4 d-flex gap-2">
+        <button class="btn btn-primary rounded-pill px-4 flex-grow-1" onclick="trackByCode()"><i class="fas fa-search me-1"></i> Track Booking</button>
+        <button class="btn btn-outline-secondary rounded-pill" onclick="loadMyBookings()"><i class="fas fa-sync"></i></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="row g-4">
+    <div class="col-lg-4">
+      <div class="ac-card">
+        <h6 class="fw-bold mb-3">My Service Bookings</h6>
+        <div id="myBookingsList" class="d-grid gap-2 small">Loading...</div>
+      </div>
+    </div>
+    <div class="col-lg-8">
+      <div class="ac-card" id="trackingDetailCard">
+        <div class="text-center py-5 text-muted">Select a booking or enter a booking code to view live 19-stage tracking.</div>
+      </div>
+    </div>
+  </div>
 </div>
 {% endblock %}
+
 {% block scripts %}
 <script>
-const STATUS_ORDER=["Pending","In Progress","Parts Ordered","In Repair","Completed"];
+let sseSource = null;
 
-async function doTrack(){
-  const code=document.getElementById('trackCode').value.trim().toUpperCase();
-  if(!code){ showAlert('Please enter a tracking code','error'); return; }
-  const res=await fetchJSON(`/api/bookings/track/${code}`);
-  const el=document.getElementById('trackResult');
-  if(!res.success){ showAlert(res.message||'Not found','error'); el.style.display='none'; return; }
-  const b=res.data;
-  const statusIdx=STATUS_ORDER.indexOf(b.status);
-  el.style.display='block';
-  el.innerHTML=`
-  <div class="track-card">
-    <div class="track-header">
-      <div><h3>${b.tracking_code}</h3><span class="status-badge status-${b.status.toLowerCase().replace(/ /g,'-')}">${b.status}</span></div>
-      <div class="track-meta">
-        <span><i class="fas fa-car"></i> ${b.vehicle_number||'N/A'}</span>
-        <span><i class="fas fa-wrench"></i> ${b.service_name}</span>
-        <span><i class="fas fa-rupee-sign"></i> ₹${b.price.toLocaleString('en-IN')}</span>
-        <span><i class="fas fa-user"></i> ${b.user_name}</span>
+async function initTracking() {
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('code')) {
+    document.getElementById('trackCode').value = qs.get('code');
+    trackByCode();
+  }
+  loadMyBookings();
+}
+
+async function loadMyBookings() {
+  const res = await fetchJSON('/api/bookings/my');
+  const list = res.data || [];
+  const box = document.getElementById('myBookingsList');
+  if (!list.length) {
+    box.innerHTML = '<div class="text-muted">No bookings found. <a href="/booking">Book a service</a></div>';
+    return;
+  }
+  box.innerHTML = list.map(b => `
+    <button class="btn btn-outline-secondary text-start p-2" onclick="loadBookingDetail(${b.id})">
+      <div class="d-flex justify-content-between">
+        <strong class="font-monospace">${esc(b.booking_code)}</strong>
+        <span class="badge bg-primary">${b.progress_pct || 0}%</span>
+      </div>
+      <div class="text-muted">${esc(b.vehicle_number)} • ${esc(b.status)}</div>
+    </button>
+  `).join('');
+  if (!val('trackCode') && list[0]) loadBookingDetail(list[0].id);
+}
+
+async function trackByCode() {
+  const code = val('trackCode');
+  if (!code) return;
+  const res = await fetchJSON(`/api/bookings/track/${encodeURIComponent(code)}`);
+  if (!res.success) return toast(res.message || 'Booking not found', 'error');
+  renderBooking(res.data);
+}
+
+async function loadBookingDetail(bid) {
+  const res = await fetchJSON(`/api/bookings/${bid}`);
+  if (!res.success) return toast(res.message || 'Could not load booking', 'error');
+  renderBooking(res.data);
+  if (sseSource) sseSource.close();
+  if (window.EventSource) {
+    sseSource = new EventSource(`/api/bookings/${bid}/stream`);
+    sseSource.onmessage = ev => {
+      try {
+        const d = JSON.parse(ev.data);
+        if (d.status && d.status !== res.data.status) loadBookingDetail(bid);
+      } catch (e) {}
+    };
+  }
+}
+
+function renderBooking(b) {
+  const card = document.getElementById('trackingDetailCard');
+  const pct = b.progress_pct || 0;
+  const quots = b.quotations || [];
+  const hist = b.status_history || [];
+  card.innerHTML = `
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+      <div>
+        <span class="badge bg-dark font-monospace mb-1">${esc(b.booking_code)}</span>
+        <h4 class="fw-bold mb-0">${esc(b.vehicle_number)} • ${esc(b.status)}</h4>
+        <small class="text-muted">${esc(b.garage_name || 'Assigned Garage')} • Scheduled: ${esc(b.scheduled_date)} ${esc(b.time_slot || '')}</small>
+      </div>
+      <div class="text-end">
+        <div class="fs-5 fw-bold text-primary">${fmtINR(b.final_amount || b.estimated_amount)}</div>
+        <span class="badge ${b.payment_status === 'Paid' ? 'bg-success' : 'bg-warning text-dark'}">${esc(b.payment_status || 'Unpaid')}</span>
       </div>
     </div>
 
-    <div class="status-timeline">
-      ${STATUS_ORDER.map((s,i)=>`
-        <div class="timeline-step ${i<=statusIdx?'done':''} ${i===statusIdx?'active':''}">
-          <div class="timeline-dot"><i class="fas ${i<=statusIdx?'fa-check':i===statusIdx?'fa-clock':'fa-circle'}"></i></div>
-          <div class="timeline-label">${s}</div>
+    <div class="progress mb-3" style="height:12px">
+      <div class="progress-bar bg-primary" style="width:${pct}%">${pct}%</div>
+    </div>
+
+    ${quots.map(q => `
+      <div class="p-3 border rounded mb-3">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <strong>Repair Quotation #${q.id}</strong>
+          <span class="badge bg-info text-dark">${esc(q.status)}</span>
         </div>
-      `).join('<div class="timeline-line"></div>')}
+        <ul class="small mb-2">${(q.items || []).map(it => `<li>${esc(it.description)} – <strong>${fmtINR(it.total)}</strong></li>`).join('')}</ul>
+        <div class="d-flex justify-content-between align-items-center">
+          <strong>Total Quoted: ${fmtINR(q.total_amount)}</strong>
+          ${q.status === 'pending' ? `<div class="d-flex gap-2">
+            <button class="btn btn-sm btn-success rounded-pill" onclick="respondQuote(${q.id}, 'approved', ${b.id})">Approve</button>
+            <button class="btn btn-sm btn-outline-danger rounded-pill" onclick="respondQuote(${q.id}, 'rejected', ${b.id})">Reject</button>
+          </div>` : ''}
+        </div>
+      </div>
+    `).join('')}
+
+    <div class="d-flex flex-wrap gap-2 mb-3">
+      ${b.payment_status !== 'Paid' && (b.final_amount || b.estimated_amount) > 0 ? `<a href="/payment?entity_type=booking&entity_id=${b.id}" class="btn btn-sm btn-primary rounded-pill"><i class="fas fa-credit-card me-1"></i> Pay Now</a>` : ''}
+      ${b.payment_status === 'Paid' ? `<a href="/api/bookings/${b.id}/invoice" class="btn btn-sm btn-outline-danger rounded-pill"><i class="fas fa-file-pdf me-1"></i> Download Invoice</a>` : ''}
+      ${['Booking submitted', 'Booking confirmed'].includes(b.status) ? `<button class="btn btn-sm btn-outline-danger rounded-pill" onclick="cancelBooking(${b.id})">Cancel Booking</button>` : ''}
     </div>
 
-    <div class="track-details">
-      <div><b>Booked On:</b> ${b.created_at}</div>
-      ${b.scheduled_date?`<div><b>Scheduled:</b> ${b.scheduled_date}</div>`:''}
-      ${b.notes?`<div><b>Notes:</b> ${b.notes}</div>`:''}
-    </div>
-
-    <h4 style="margin-top:1.5rem;margin-bottom:0.75rem"><i class="fas fa-history"></i> Status History</h4>
-    <div class="history-list">
-      ${b.history.map(h=>`<div class="history-item"><span class="status-badge status-${h.status.toLowerCase().replace(/ /g,'-')}">${h.status}</span><span class="history-time">${h.updated_at}</span></div>`).join('')}
-    </div>
-  </div>`;
+    <h6 class="fw-bold border-top pt-3">Status Timeline</h6>
+    <div class="small">${hist.map(h => `<div class="py-1 border-bottom d-flex justify-content-between"><span><strong>${esc(h.status)}</strong> ${h.notes ? '– ' + esc(h.notes) : ''}</span><span class="text-muted">${esc(h.created_at || '')}</span></div>`).join('') || 'No history yet.'}</div>
+  `;
 }
 
-document.getElementById('trackCode').addEventListener('keydown',e=>{ if(e.key==='Enter') doTrack(); });
-// Auto-track if query param present
-const params=new URLSearchParams(window.location.search);
-if(params.get('code')){ document.getElementById('trackCode').value=params.get('code'); doTrack(); }
+async function respondQuote(qid, decision, bid) {
+  const res = await api(`/api/quotations/${qid}/respond`, { decision }, 'POST');
+  toast(res.message || 'Updated', res.success ? 'success' : 'error');
+  loadBookingDetail(bid);
+}
+
+async function cancelBooking(bid) {
+  if (!confirm('Cancel this booking?')) return;
+  const res = await api(`/api/bookings/${bid}/cancel`, {}, 'POST');
+  toast(res.message || 'Cancelled', res.success ? 'success' : 'error');
+  loadMyBookings();
+}
+
+initTracking();
 </script>
 {% endblock %}

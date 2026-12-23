@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+{% block title %}Digital Vehicle Profile & Health Report - AutoCare Express{% endblock %}
+{% block content %}
+<div class="page-banner">
+  <div class="container d-flex flex-wrap justify-content-between align-items-center gap-3">
+    <div>
+      <h2 class="fw-bold mb-1" id="vpHeaderTitle"><i class="fas fa-heartbeat me-2 text-info"></i>Digital Vehicle Profile</h2>
+      <p class="mb-0 text-white-50" id="vpHeaderSub">Loading vehicle diagnostics & maintenance history...</p>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+      <a href="/api/vehicles/{{ vehicle_id }}/maintenance-report/pdf" class="btn btn-light rounded-pill px-3"><i class="fas fa-file-pdf text-danger me-1"></i> Download PDF Report</a>
+      <button class="btn btn-primary rounded-pill px-3" onclick="runMlPrediction()"><i class="fas fa-brain me-1"></i> Run ML Prediction</button>
+      <a href="/booking?vehicle_id={{ vehicle_id }}" class="btn btn-outline-light rounded-pill px-3"><i class="fas fa-calendar-plus me-1"></i> Book Service</a>
+      <a href="/roadside?vehicle_id={{ vehicle_id }}" class="btn btn-danger rounded-pill px-3"><i class="fas fa-truck-pickup me-1"></i> SOS / Towing</a>
+    </div>
+  </div>
+</div>
+
+<div class="container py-4">
+  <div id="alertBox"></div>
+
+  <!-- Top Summary Row -->
+  <div class="row g-4 mb-4">
+    <div class="col-lg-4">
+      <div class="ac-card h-100 text-center">
+        <div class="small text-uppercase text-muted fw-semibold mb-2">Overall Maintenance Score</div>
+        <div class="display-3 fw-bold" id="vpScore">--</div>
+        <div class="small text-muted mb-3" id="vpScoreSub">Calculated from service history, odometer & inspections</div>
+        <div class="d-flex justify-content-center gap-2 flex-wrap" id="vpStatusCounts"></div>
+        <hr>
+        <div class="text-start small" id="vpOwnerBox"></div>
+      </div>
+    </div>
+    <div class="col-lg-8">
+      <div class="ac-card h-100">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h5 class="fw-bold mb-0"><i class="fas fa-sliders-h text-primary me-2"></i>12-Component Digital Health Indicators</h5>
+          <span class="badge bg-secondary">Evidence-Based</span>
+        </div>
+        <div class="row g-2" id="vpComponents"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ML Predictive Maintenance -->
+  <div class="ac-card mb-4">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <div>
+        <h5 class="fw-bold mb-0"><i class="fas fa-brain text-primary me-2"></i>AI-Powered Predictive Maintenance Recommendations</h5>
+        <small class="text-muted">Combines manufacturer schedule intervals with Random Forest & Gradient Boosting predictions</small>
+      </div>
+      <span class="badge bg-info text-dark" id="mlVersionBadge">Schedule + ML</span>
+    </div>
+    <div id="vpPredictions" class="row g-3"></div>
+  </div>
+
+  <!-- Service History, Damage Reports & Documents -->
+  <div class="row g-4">
+    <div class="col-lg-6">
+      <div class="ac-card h-100">
+        <h5 class="fw-bold mb-3"><i class="fas fa-history text-primary me-2"></i>Service & Parts History</h5>
+        <div id="vpHistory"></div>
+      </div>
+    </div>
+    <div class="col-lg-6">
+      <div class="ac-card h-100">
+        <h5 class="fw-bold mb-3"><i class="fas fa-camera text-primary me-2"></i>Previous Damage Reports & Documents</h5>
+        <div id="vpDamages" class="mb-3"></div>
+        <h6 class="fw-bold border-top pt-3">Stored Documents</h6>
+        <div id="vpDocs"></div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const VID = {{ vehicle_id }};
+
+async function loadVehicleProfile() {
+  const res = await fetchJSON(`/api/vehicles/${VID}/profile`);
+  if (!res.success) {
+    showAlert(res.message || 'Could not load vehicle profile', 'error');
+    return;
+  }
+  const d = res.data;
+  const v = d.vehicle;
+  const h = d.health || {};
+
+  document.getElementById('vpHeaderTitle').innerHTML = `<i class="fas fa-car me-2 text-info"></i>${esc(v.brand)} ${esc(v.model)} ${esc(v.variant || '')} <span class="badge bg-light text-dark font-monospace ms-2">${esc(v.reg_number)}</span>`;
+  document.getElementById('vpHeaderSub').textContent = `${v.mfg_year} • ${v.fuel_type.toUpperCase()} • ${v.transmission_type.toUpperCase()} • ${Number(v.current_odometer || 0).toLocaleString('en-IN')} km • Total Maintenance Spend: ${fmtINR(d.total_maintenance_expenditure)}`;
+
+  const score = h.overall_score !== null && h.overall_score !== undefined ? h.overall_score : 'N/A';
+  const scoreEl = document.getElementById('vpScore');
+  scoreEl.textContent = score !== 'N/A' ? `${score}/100` : 'N/A';
+  scoreEl.className = 'display-3 fw-bold ' + (score >= 80 ? 'text-success' : score >= 55 ? 'text-warning' : 'text-danger');
+
+  const counts = h.status_counts || {};
+  document.getElementById('vpStatusCounts').innerHTML = `
+    <span class="badge bg-success">${counts.green || 0} Up to Date</span>
+    <span class="badge bg-warning text-dark">${counts.yellow || 0} Attention</span>
+    <span class="badge bg-danger">${counts.red || 0} Overdue</span>
+    <span class="badge bg-secondary">${counts.grey || 0} No Data</span>
+  `;
+
+  document.getElementById('vpOwnerBox').innerHTML = `
+    <div><strong>Owner:</strong> ${esc(v.owner_name)}</div>
+    <div><strong>Contact:</strong> ${esc(v.owner_phone || 'N/A')} • ${esc(v.owner_email || 'N/A')}</div>
+    <div><strong>Insurance:</strong> ${esc(v.insurance_provider || 'Not set')} (Exp: ${esc(v.insurance_expiry || 'N/A')})</div>
+    <div><strong>PUC Expiry:</strong> ${esc(v.puc_expiry || 'N/A')}</div>
+    <div><strong>Warranty:</strong> ${esc(v.warranty_info || 'N/A')}</div>
+  `;
+
+  const comps = h.breakdown || h.components || [];
+  document.getElementById('vpComponents').innerHTML = comps.map(c => {
+    const dot = c.status === 'green' ? 'bg-success' : c.status === 'yellow' ? 'bg-warning' : c.status === 'red' ? 'bg-danger' : 'bg-secondary';
+    return `<div class="col-md-6">
+      <div class="p-2 border rounded h-100">
+        <div class="d-flex justify-content-between align-items-center mb-1">
+          <strong class="small">${esc(c.component_label || c.component)}</strong>
+          <span class="badge ${dot}">${esc(c.status.toUpperCase())}</span>
+        </div>
+        <div class="small text-muted">${esc(c.recommended_action || c.condition || 'No inspection recorded')}</div>
+        <div class="small text-muted mt-1">Source: ${esc(c.assessment_source || 'Schedule')} ${c.estimated_cost ? `• Est: ${fmtINR(c.estimated_cost)}` : ''}</div>
+      </div>
+    </div>`;
+  }).join('') || '<div class="col-12 text-muted">No component records yet.</div>';
+
+  const preds = d.upcoming_maintenance || [];
+  document.getElementById('vpPredictions').innerHTML = preds.length ? preds.map(p => `
+    <div class="col-md-6">
+      <div class="p-3 border rounded h-100">
+        <div class="d-flex justify-content-between align-items-center mb-1">
+          <strong>${esc(p.title || p.component)}</strong>
+          <span class="badge ${p.status === 'red' ? 'bg-danger' : 'bg-warning text-dark'}">${esc((p.urgency || p.status).toUpperCase())}</span>
+        </div>
+        <p class="small text-muted mb-2">${esc(p.explanation || p.reason || '')}</p>
+        <div class="d-flex justify-content-between align-items-center small">
+          <span>Indicative Cost: <strong>${fmtINR(p.estimated_cost || 0)}</strong></span>
+          <a href="/booking?vehicle_id=${VID}" class="btn btn-sm btn-outline-primary rounded-pill">Book Service</a>
+        </div>
+      </div>
+    </div>
+  `).join('') : '<div class="col-12 text-success"><i class="fas fa-check-circle me-1"></i> All scheduled maintenance items are currently up to date!</div>';
+
+  const hist = d.service_history_timeline || [];
+  document.getElementById('vpHistory').innerHTML = hist.length ? hist.map(r => `
+    <div class="p-2 border-bottom small">
+      <div class="d-flex justify-content-between"><strong>${esc(r.service_type)}</strong><span>${esc(r.service_date || '')}</span></div>
+      <div class="text-muted">Odometer: ${Number(r.odometer_km || 0).toLocaleString('en-IN')} km • Cost: ${fmtINR(r.cost || 0)}</div>
+      ${r.parts_replaced ? `<div class="text-info">Parts: ${esc(r.parts_replaced)}</div>` : ''}
+    </div>
+  `).join('') : '<div class="text-muted small">No recorded service history yet.</div>';
+
+  const dmgs = d.damage_reports || [];
+  document.getElementById('vpDamages').innerHTML = dmgs.length ? dmgs.map(dm => `
+    <div class="p-2 border rounded mb-2 small">
+      <strong>${esc(dm.summary || 'Damage Analysis')}</strong> • <span class="text-muted">${esc(dm.created_at || '')}</span>
+    </div>
+  `).join('') : '<div class="text-muted small">No damage reports on record.</div>';
+
+  const docs = d.documents || [];
+  document.getElementById('vpDocs').innerHTML = docs.length ? docs.map(doc => `
+    <div class="d-flex justify-content-between align-items-center py-1 border-bottom small">
+      <span><span class="badge bg-secondary me-1">${esc(doc.doc_type)}</span>${esc(doc.title)}</span>
+      <a href="/api/documents/${doc.id}/download" class="btn btn-sm btn-link p-0">Download</a>
+    </div>
+  `).join('') : '<div class="text-muted small">No documents uploaded. <a href="/garage">Upload in My Garage</a></div>';
+}
+
+async function runMlPrediction() {
+  const res = await api(`/api/vehicles/${VID}/predict-ml`, {}, 'POST');
+  if (res.success) {
+    toast('ML maintenance prediction completed!', 'success');
+    loadVehicleProfile();
+  } else {
+    toast(res.message || 'Prediction failed', 'error');
+  }
+}
+
+loadVehicleProfile();
+</script>
+{% endblock %}

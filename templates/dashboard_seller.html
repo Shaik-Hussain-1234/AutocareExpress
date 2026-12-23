@@ -1,0 +1,235 @@
+{% extends "base.html" %}
+{% block title %}Spare Parts Seller Dashboard – AutoCare Express{% endblock %}
+{% block content %}
+<div class="dash-shell">
+  <aside class="dash-sidebar">
+    <div class="mb-3 px-2">
+      <div class="small text-muted fw-semibold">SELLER STORE PORTAL</div>
+      <div id="sellerStoreTitle" class="fw-bold">Loading...</div>
+      <span id="sellerVerifBadge" class="badge bg-secondary mt-1">Checking...</span>
+    </div>
+    <button class="dash-nav-btn active" onclick="showSellerTab('overview', this)"><i class="fas fa-chart-line"></i> Sales &amp; Analytics</button>
+    <button class="dash-nav-btn" onclick="showSellerTab('catalogue', this)"><i class="fas fa-boxes"></i> Product Catalogue</button>
+    <button class="dash-nav-btn" onclick="showSellerTab('orders', this)"><i class="fas fa-shipping-fast"></i> Orders &amp; Shipments</button>
+    <button class="dash-nav-btn" onclick="showSellerTab('returns', this)"><i class="fas fa-undo"></i> Returns &amp; Reviews</button>
+    <button class="dash-nav-btn" onclick="showSellerTab('store', this)"><i class="fas fa-store"></i> Store Profile</button>
+  </aside>
+
+  <section>
+    <div id="sellerOverview"></div>
+    <div id="sellerCatalogue" style="display:none"></div>
+    <div id="sellerOrders" style="display:none"></div>
+    <div id="sellerReturns" style="display:none"></div>
+    <div id="sellerStore" style="display:none"></div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let SELLER_DATA = null;
+let PART_CATS = [];
+const SHIP_STAGES = [
+  "Order placed","Payment confirmed or COD selected","Seller confirmed","Order processing","Product packed",
+  "Shipment created","Courier collected","Shipped","In transit","Arrived at sorting facility",
+  "Arrived at destination facility","Out for delivery","Delivered","Delivery delayed","Delivery attempt failed"
+];
+
+document.addEventListener('DOMContentLoaded', loadSellerDashboard);
+
+function showSellerTab(name, btn) {
+  document.querySelectorAll('.dash-nav-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  ['overview','catalogue','orders','returns','store'].forEach(t => {
+    document.getElementById('seller' + t[0].toUpperCase() + t.slice(1)).style.display = t === name ? 'block' : 'none';
+  });
+}
+
+async function loadSellerDashboard() {
+  const [res, catsRes] = await Promise.all([fetchJSON('/api/seller/dashboard'), fetchJSON('/api/parts/categories')]);
+  if (!res.success) { toast(res.message || 'Access denied', 'error'); return; }
+  SELLER_DATA = res.data;
+  PART_CATS = catsRes.data || [];
+  const st = SELLER_DATA.store || {};
+  document.getElementById('sellerStoreTitle').textContent = st.store_name || SELLER_DATA.seller.name;
+  const vb = document.getElementById('sellerVerifBadge');
+  vb.textContent = 'Status: ' + (st.verification_status || 'pending').toUpperCase();
+  vb.className = 'badge mt-1 ' + (st.verification_status === 'verified' ? 'bg-success' : 'bg-warning text-dark');
+
+  renderSellerOverview();
+  renderSellerCatalogue();
+  renderSellerOrders();
+  renderSellerReturns();
+  renderSellerStore();
+}
+
+function renderSellerOverview() {
+  const c = SELLER_DATA.counts;
+  document.getElementById('sellerOverview').innerHTML = `
+    <div class="row g-3 mb-4">
+      <div class="col-6 col-md-3"><div class="kpi-card"><div class="kpi-icon bg-primary bg-opacity-10 text-primary"><i class="fas fa-cogs"></i></div><div><div class="fs-4 fw-bold">${c.total_products}</div><div class="small text-muted">Total Products</div></div></div></div>
+      <div class="col-6 col-md-3"><div class="kpi-card"><div class="kpi-icon bg-danger bg-opacity-10 text-danger"><i class="fas fa-exclamation-triangle"></i></div><div><div class="fs-4 fw-bold">${c.low_stock_alerts}</div><div class="small text-muted">Low Stock Alerts</div></div></div></div>
+      <div class="col-6 col-md-3"><div class="kpi-card"><div class="kpi-icon bg-warning bg-opacity-10 text-warning"><i class="fas fa-box"></i></div><div><div class="fs-4 fw-bold">${c.pending_shipments}</div><div class="small text-muted">Pending Shipments</div></div></div></div>
+      <div class="col-6 col-md-3"><div class="kpi-card"><div class="kpi-icon bg-success bg-opacity-10 text-success"><i class="fas fa-rupee-sign"></i></div><div><div class="fs-4 fw-bold">${fmtINR(SELLER_DATA.total_earnings)}</div><div class="small text-muted">Total Earnings</div></div></div></div>
+    </div>
+    <div class="ac-card"><h5 class="fw-bold mb-3">7-Day Sales Revenue (INR)</h5><canvas id="sellerChart" height="100"></canvas></div>`;
+  new Chart(document.getElementById('sellerChart'), {
+    type: 'line',
+    data: {
+      labels: SELLER_DATA.daily_sales.map(x => x.date),
+      datasets: [{ label: 'Revenue (INR)', data: SELLER_DATA.daily_sales.map(x => x.revenue), borderColor: '#2563EB', tension: 0.3, fill: true, backgroundColor: 'rgba(37,99,235,0.1)' }]
+    }
+  });
+}
+
+function renderSellerCatalogue() {
+  document.getElementById('sellerCatalogue').innerHTML = `
+    <div class="ac-card mb-4">
+      <h5 class="fw-bold mb-3">Add New Spare Part</h5>
+      <div class="row g-2">
+        <div class="col-md-4"><input id="npName" class="form-control form-control-sm" placeholder="Product Name *"></div>
+        <div class="col-md-2"><input id="npBrand" class="form-control form-control-sm" placeholder="Brand"></div>
+        <div class="col-md-3"><select id="npCat" class="form-select form-select-sm">${PART_CATS.map(c => `<option value="${c.id}">${esc(c.name)} (${c.default_gst_rate}% GST)</option>`).join('')}</select></div>
+        <div class="col-md-3"><input id="npOem" class="form-control form-control-sm" placeholder="OEM Part No."></div>
+        <div class="col-md-2"><input id="npPrice" type="number" class="form-control form-control-sm" placeholder="Selling Price *"></div>
+        <div class="col-md-2"><input id="npMrp" type="number" class="form-control form-control-sm" placeholder="MRP"></div>
+        <div class="col-md-2"><input id="npStock" type="number" class="form-control form-control-sm" placeholder="Stock Qty" value="10"></div>
+        <div class="col-md-3"><input id="npCompatBrand" class="form-control form-control-sm" placeholder="Compat Brand (e.g. Universal)"></div>
+        <div class="col-md-3"><input id="npCompatModel" class="form-control form-control-sm" placeholder="Compat Model (optional)"></div>
+      </div>
+      <button class="btn btn-primary btn-sm mt-3" onclick="addSellerProduct()">+ List Product</button>
+    </div>
+    <div class="ac-card">
+      <h5 class="fw-bold mb-3">My Product Inventory</h5>
+      <div class="table-responsive"><table class="table table-sm align-middle">
+        <thead><tr><th>Product</th><th>OEM / Brand</th><th>Price / MRP</th><th>GST</th><th>Stock</th><th>Actions</th></tr></thead>
+        <tbody>${SELLER_DATA.products.map(p => `
+          <tr>
+            <td><strong>${esc(p.name)}</strong><div class="small text-muted">${esc(p.category)}</div></td>
+            <td class="small">${esc(p.brand || '-')} / <span class="mono">${esc(p.oem_part_number || '-')}</span></td>
+            <td>${fmtINR(p.selling_price)} <small class="text-muted text-decoration-line-through">${fmtINR(p.mrp)}</small></td>
+            <td>${p.gst_rate}%</td>
+            <td><input type="number" id="stk_${p.id}" value="${p.stock_quantity}" class="form-control form-control-sm" style="width:80px"></td>
+            <td>
+              <button class="btn btn-sm btn-outline-primary" onclick="updateProductStock(${p.id})">Save Stock</button>
+              <button class="btn btn-sm btn-outline-danger" onclick="deleteSellerProduct(${p.id})">Archive</button>
+            </td>
+          </tr>`).join('')}</tbody>
+      </table></div>
+    </div>`;
+}
+
+async function addSellerProduct() {
+  const res = await api('/api/seller/products', {
+    name: val('npName'), brand: val('npBrand'), category_id: parseInt(val('npCat') || '1'),
+    oem_part_number: val('npOem'), selling_price: parseFloat(val('npPrice') || '0'),
+    mrp: parseFloat(val('npMrp') || val('npPrice') || '0'), stock_quantity: parseInt(val('npStock') || '0'),
+    compatibilities: [{ brand: val('npCompatBrand') || 'Universal', model: val('npCompatModel') || null, compatibility_status: 'verified_compatible' }]
+  });
+  toast(res.message, res.success ? 'success' : 'error');
+  if (res.success) loadSellerDashboard();
+}
+
+async function updateProductStock(pid) {
+  const res = await api(`/api/seller/products/${pid}`, { stock_quantity: parseInt(val(`stk_${pid}`) || '0') }, 'PUT');
+  toast(res.message, res.success ? 'success' : 'error');
+  if (res.success) loadSellerDashboard();
+}
+
+async function deleteSellerProduct(pid) {
+  const res = await fetchJSON(`/api/seller/products/${pid}`, 'DELETE');
+  toast(res.message, res.success ? 'success' : 'error');
+  if (res.success) loadSellerDashboard();
+}
+
+function renderSellerOrders() {
+  const el = document.getElementById('sellerOrders');
+  if (!SELLER_DATA.orders.length) { el.innerHTML = '<div class="ac-card">No spare parts orders received yet.</div>'; return; }
+  el.innerHTML = `<div class="d-grid gap-3">` + SELLER_DATA.orders.map(o => {
+    const sh = o.shipment || {};
+    return `<div class="ac-card">
+      <div class="d-flex justify-content-between flex-wrap gap-2">
+        <div><strong class="mono">${esc(o.order_number)}</strong> <span class="badge bg-primary">${esc(sh.current_stage || o.order_status)}</span> <span class="badge bg-secondary">${esc(o.payment_status)}</span></div>
+        <div class="small text-muted">Source: ${esc(sh.source || 'seller_managed')}</div>
+      </div>
+      <div class="small my-2">${o.items.map(i => `${esc(i.product_name)} &times;${i.quantity} (${fmtINR(i.line_total)})`).join(' | ')}</div>
+      <div class="row g-2 align-items-center pt-2 border-top">
+        <div class="col-md-3"><input id="cour_${o.id}" class="form-control form-control-sm" placeholder="Courier Partner" value="${esc(sh.courier_partner || '')}"></div>
+        <div class="col-md-3"><input id="trk_${o.id}" class="form-control form-control-sm" placeholder="Tracking No." value="${esc(sh.tracking_number || '')}"></div>
+        <div class="col-md-2"><input id="loc_${o.id}" class="form-control form-control-sm" placeholder="Location" value="${esc(sh.last_location || '')}"></div>
+        <div class="col-md-2"><select id="stg_${o.id}" class="form-select form-select-sm">${SHIP_STAGES.map(s => `<option value="${esc(s)}" ${s===sh.current_stage?'selected':''}>${esc(s)}</option>`).join('')}</select></div>
+        <div class="col-md-2"><button class="btn btn-sm btn-primary w-100" onclick="updateShipment(${o.id})">Update</button></div>
+      </div>
+    </div>`;
+  }).join('') + `</div>`;
+}
+
+async function updateShipment(oid) {
+  const res = await api(`/api/seller/orders/${oid}/shipment`, {
+    courier_partner: val(`cour_${oid}`),
+    tracking_number: val(`trk_${oid}`),
+    location: val(`loc_${oid}`),
+    stage: val(`stg_${oid}`),
+  });
+  toast(res.message, res.success ? 'success' : 'error');
+  if (res.success) loadSellerDashboard();
+}
+
+function renderSellerReturns() {
+  document.getElementById('sellerReturns').innerHTML = `
+    <div class="ac-card mb-4">
+      <h5 class="fw-bold mb-3">Return &amp; Refund Requests</h5>
+      ${SELLER_DATA.returns.length ? SELLER_DATA.returns.map(r => `
+        <div class="p-3 border rounded mb-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
+          <div><strong>Order #${r.order_id} (${esc(r.request_type)})</strong> <span class="badge bg-warning text-dark">${esc(r.status)}</span><div class="small text-muted">${esc(r.reason)}</div></div>
+          <div class="d-flex gap-1">
+            <button class="btn btn-sm btn-outline-primary" onclick="procReturn(${r.id}, 'Return collected')">Collected</button>
+            <button class="btn btn-sm btn-success" onclick="procReturn(${r.id}, 'Refund completed')">Complete Refund</button>
+          </div>
+        </div>`).join('') : '<p class="text-muted small">No return requests.</p>'}
+    </div>
+    <div class="ac-card">
+      <h5 class="fw-bold mb-3">Customer Product Reviews</h5>
+      ${SELLER_DATA.reviews.length ? SELLER_DATA.reviews.map(rv => `
+        <div class="p-2 border-bottom"><strong>${esc(rv.customer_name)}</strong> (${rv.rating}&#9733;) — ${esc(rv.comment)}
+        ${rv.provider_reply ? `<div class="small text-primary mt-1">Store Reply: ${esc(rv.provider_reply)}</div>` : `<button class="btn btn-xs btn-link p-0 ms-2" onclick="replyReview(${rv.id})">Reply</button>`}</div>`).join('') : '<p class="text-muted small">No reviews yet.</p>'}
+    </div>`;
+}
+
+async function procReturn(rid, status) {
+  const res = await api(`/api/seller/returns/${rid}`, { status, resolution_notes: 'Processed by seller' }, 'PUT');
+  toast(res.message, res.success ? 'success' : 'error');
+  if (res.success) loadSellerDashboard();
+}
+async function replyReview(rid) {
+  const reply = prompt('Enter store response:');
+  if (!reply) return;
+  const res = await api(`/api/seller/reviews/${rid}/reply`, { reply });
+  toast(res.message, res.success ? 'success' : 'error');
+  if (res.success) loadSellerDashboard();
+}
+
+function renderSellerStore() {
+  const s = SELLER_DATA.store || {};
+  document.getElementById('sellerStore').innerHTML = `
+    <div class="ac-card">
+      <h5 class="fw-bold mb-3">Store Profile</h5>
+      <div class="row g-3">
+        <div class="col-md-6"><label class="form-label small fw-semibold">Store Name</label><input id="stName" class="form-control" value="${esc(s.store_name || '')}"></div>
+        <div class="col-md-6"><label class="form-label small fw-semibold">GSTIN</label><input id="stGst" class="form-control" value="${esc(s.gst_number || '')}"></div>
+        <div class="col-12"><label class="form-label small fw-semibold">Address</label><input id="stAddr" class="form-control" value="${esc(s.store_address || '')}"></div>
+        <div class="col-12"><label class="form-label small fw-semibold">Description</label><textarea id="stDesc" class="form-control">${esc(s.store_description || '')}</textarea></div>
+      </div>
+      <button class="btn btn-primary mt-3" onclick="saveSellerStore()">Save Store Profile</button>
+    </div>`;
+}
+
+async function saveSellerStore() {
+  const res = await api('/api/seller/profile', {
+    store_name: val('stName'), gst_number: val('stGst'), store_address: val('stAddr'), store_description: val('stDesc')
+  }, 'PUT');
+  toast(res.message, res.success ? 'success' : 'error');
+  if (res.success) loadSellerDashboard();
+}
+</script>
+{% endblock %}

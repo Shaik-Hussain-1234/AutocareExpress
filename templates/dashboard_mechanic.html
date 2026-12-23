@@ -1,0 +1,388 @@
+{% extends "base.html" %}
+{% block title %}Mechanic & Service Centre Dashboard – AutoCare Express{% endblock %}
+{% block content %}
+<div class="dash-shell">
+  <aside class="dash-sidebar">
+    <div class="mb-3 px-2">
+      <div class="small text-muted fw-semibold">SERVICE CENTRE PORTAL</div>
+      <div id="mechGarageTitle" class="fw-bold">Loading...</div>
+      <span id="mechVerifBadge" class="badge bg-secondary mt-1">Checking...</span>
+    </div>
+    <button class="dash-nav-btn active" onclick="showMechTab('overview', this)"><i class="fas fa-chart-pie"></i> Overview &amp; Analytics</button>
+    <button class="dash-nav-btn" onclick="showMechTab('bookings', this)"><i class="fas fa-clipboard-list"></i> Bookings &amp; Job Cards</button>
+    <button class="dash-nav-btn" onclick="showMechTab('towing', this)"><i class="fas fa-truck-pickup"></i> Towing Requests</button>
+    <button class="dash-nav-btn" onclick="showMechTab('garage', this)"><i class="fas fa-warehouse"></i> Garage Profile &amp; Pricing</button>
+  </aside>
+
+  <section id="mechMain">
+    <div id="mechOverview"></div>
+    <div id="mechBookings" style="display:none"></div>
+    <div id="mechTowing" style="display:none"></div>
+    <div id="mechGarage" style="display:none"></div>
+  </section>
+</div>
+
+<!-- Job Card / Inspection / Quotation Modal -->
+<div class="modal fade" id="jobCardModal" tabindex="-1">
+  <div class="modal-dialog modal-xl modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title fw-bold" id="jcModalTitle">Digital Job Card</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body" id="jcModalBody"></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let MECH_DATA = null;
+const STAGES = [
+  "Booking submitted","Booking confirmed","Mechanic assigned","Vehicle pickup scheduled","Vehicle collected",
+  "Vehicle received at garage","Initial inspection started","Inspection completed","Repair quotation generated",
+  "Awaiting customer approval","Repair approved","Spare parts arranged","Repair in progress","Repair completed",
+  "Quality inspection","Final billing","Ready for pickup or delivery","Vehicle delivered","Service completed"
+];
+const TOW_STAGES = [
+  "Request submitted","Awaiting acceptance","Towing request accepted","Tow vehicle dispatched","Tow vehicle approaching",
+  "Arrived at pickup location","Vehicle collected","Vehicle in transit to garage","Vehicle delivered to garage",
+  "Towing completed","Inspection started","Cancelled or unavailable"
+];
+const COMPONENTS = ["engine","engine_oil","battery","brakes","tyres","cooling","transmission","suspension","ac","air_filters","electrical","general"];
+
+document.addEventListener('DOMContentLoaded', loadMechDashboard);
+
+function showMechTab(name, btn) {
+  document.querySelectorAll('.dash-nav-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  ['overview','bookings','towing','garage'].forEach(t => {
+    document.getElementById('mech' + t[0].toUpperCase() + t.slice(1)).style.display = t === name ? 'block' : 'none';
+  });
+}
+
+async function loadMechDashboard() {
+  const res = await fetchJSON('/api/mechanic/dashboard');
+  if (!res.success) { toast(res.message || 'Access denied', 'error'); return; }
+  MECH_DATA = res.data;
+  const g = MECH_DATA.garage;
+  document.getElementById('mechGarageTitle').textContent = g.name;
+  const vb = document.getElementById('mechVerifBadge');
+  vb.textContent = 'Status: ' + (MECH_DATA.verification_status || 'pending').toUpperCase();
+  vb.className = 'badge mt-1 ' + (MECH_DATA.verification_status === 'verified' ? 'bg-success' : 'bg-warning text-dark');
+
+  renderOverview();
+  renderBookings();
+  renderTowing();
+  renderGarageSettings();
+}
+
+function renderOverview() {
+  const c = MECH_DATA.counts;
+  document.getElementById('mechOverview').innerHTML = `
+    <div class="row g-3 mb-4">
+      <div class="col-6 col-md-3"><div class="kpi-card"><div class="kpi-icon bg-primary bg-opacity-10 text-primary"><i class="fas fa-bell"></i></div><div><div class="fs-4 fw-bold">${c.new_requests}</div><div class="small text-muted">New Requests</div></div></div></div>
+      <div class="col-6 col-md-3"><div class="kpi-card"><div class="kpi-icon bg-warning bg-opacity-10 text-warning"><i class="fas fa-search"></i></div><div><div class="fs-4 fw-bold">${c.pending_inspections}</div><div class="small text-muted">Pending Inspections</div></div></div></div>
+      <div class="col-6 col-md-3"><div class="kpi-card"><div class="kpi-icon bg-info bg-opacity-10 text-info"><i class="fas fa-tools"></i></div><div><div class="fs-4 fw-bold">${c.active_repairs}</div><div class="small text-muted">Active Repairs</div></div></div></div>
+      <div class="col-6 col-md-3"><div class="kpi-card"><div class="kpi-icon bg-danger bg-opacity-10 text-danger"><i class="fas fa-truck-pickup"></i></div><div><div class="fs-4 fw-bold">${c.active_towing}</div><div class="small text-muted">Active Towing</div></div></div></div>
+      <div class="col-6 col-md-3"><div class="kpi-card"><div class="kpi-icon bg-success bg-opacity-10 text-success"><i class="fas fa-rupee-sign"></i></div><div><div class="fs-4 fw-bold">${fmtINR(MECH_DATA.total_earnings)}</div><div class="small text-muted">Total Service Earnings</div></div></div></div>
+      <div class="col-6 col-md-3"><div class="kpi-card"><div class="kpi-icon bg-secondary bg-opacity-10 text-secondary"><i class="fas fa-check-double"></i></div><div><div class="fs-4 fw-bold">${c.completed_services}</div><div class="small text-muted">Completed Services</div></div></div></div>
+      <div class="col-6 col-md-3"><div class="kpi-card"><div class="kpi-icon bg-primary bg-opacity-10 text-primary"><i class="fas fa-file-invoice"></i></div><div><div class="fs-4 fw-bold">${c.pending_approvals}</div><div class="small text-muted">Pending Approvals</div></div></div></div>
+      <div class="col-6 col-md-3"><div class="kpi-card"><div class="kpi-icon bg-warning bg-opacity-10 text-warning"><i class="fas fa-star"></i></div><div><div class="fs-4 fw-bold">${MECH_DATA.rating_avg || 0} &#9733;</div><div class="small text-muted">${MECH_DATA.review_count} Reviews</div></div></div></div>
+    </div>
+    <div class="ac-card mb-4">
+      <h5 class="fw-bold mb-3">7-Day Bookings &amp; Revenue Trend</h5>
+      <canvas id="mechChart" height="100"></canvas>
+    </div>`;
+  new Chart(document.getElementById('mechChart'), {
+    type: 'bar',
+    data: {
+      labels: MECH_DATA.daily_stats.map(x => x.date),
+      datasets: [
+        { label: 'Bookings', data: MECH_DATA.daily_stats.map(x => x.bookings), backgroundColor: '#2563EB' },
+        { label: 'Earnings (INR)', data: MECH_DATA.daily_stats.map(x => x.earnings), backgroundColor: '#10B981' }
+      ]
+    }
+  });
+}
+
+function renderBookings() {
+  const el = document.getElementById('mechBookings');
+  if (!MECH_DATA.bookings.length) { el.innerHTML = '<div class="ac-card">No bookings assigned to your garage yet.</div>'; return; }
+  el.innerHTML = `<div class="d-grid gap-3">` + MECH_DATA.bookings.map(b => `
+    <div class="ac-card">
+      <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+        <div>
+          <span class="mono fw-bold fs-6">${esc(b.booking_code)}</span>
+          <span class="badge bg-primary ms-2">${esc(b.status)} (${b.progress_pct}%)</span>
+          <div class="small text-muted mt-1">
+            <strong>Customer:</strong> ${esc(b.customer_name)} (${esc(b.customer_phone || 'N/A')}) &bull;
+            <strong>Vehicle:</strong> ${esc(b.vehicle_number || 'N/A')} &bull;
+            <strong>Slot:</strong> ${esc(b.scheduled_date)} ${esc(b.time_slot)} (${esc(b.service_mode)})
+          </div>
+          <div class="small mt-1"><strong>Services:</strong> ${b.items.map(i => esc(i.service_name)).join(', ')} &bull; <strong>Amount:</strong> ${fmtINR(b.final_amount || b.estimated_price)} (${esc(b.payment_status)})</div>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+          ${b.status === 'Booking submitted' ? `
+            <button class="btn btn-sm btn-success" onclick="acceptBooking(${b.id})"><i class="fas fa-check me-1"></i>Accept</button>
+            <button class="btn btn-sm btn-outline-danger" onclick="rejectBooking(${b.id})">Reject</button>` : ''}
+          <button class="btn btn-sm btn-primary" onclick="openJobCardModal(${b.id})"><i class="fas fa-clipboard-check me-1"></i>Job Card / Inspect / Quote</button>
+          <a href="/api/bookings/${b.id}/invoice" target="_blank" class="btn btn-sm btn-outline-dark"><i class="fas fa-file-pdf"></i></a>
+        </div>
+      </div>
+      <div class="mt-3 pt-2 border-top d-flex flex-wrap align-items-center gap-2">
+        <label class="small fw-semibold">Update Stage:</label>
+        <select id="stage_${b.id}" class="form-select form-select-sm" style="max-width:260px">
+          ${STAGES.map(s => `<option value="${esc(s)}" ${s === b.status ? 'selected' : ''}>${esc(s)}</option>`).join('')}
+        </select>
+        <input type="text" id="stnote_${b.id}" class="form-control form-control-sm" style="max-width:240px" placeholder="Stage note...">
+        <button class="btn btn-sm btn-outline-primary" onclick="updateBookingStage(${b.id})">Save Status</button>
+      </div>
+    </div>`).join('') + `</div>`;
+}
+
+async function acceptBooking(bid) {
+  const tech = prompt('Assign technician name:', MECH_DATA.mechanic.name) || MECH_DATA.mechanic.name;
+  const res = await api(`/api/mechanic/bookings/${bid}/accept`, { technician_name: tech });
+  toast(res.message, res.success ? 'success' : 'error');
+  if (res.success) loadMechDashboard();
+}
+
+async function rejectBooking(bid) {
+  const reason = prompt('Reason for rejecting booking:');
+  if (!reason) return;
+  const res = await api(`/api/mechanic/bookings/${bid}/reject`, { reason });
+  toast(res.message, res.success ? 'success' : 'error');
+  if (res.success) loadMechDashboard();
+}
+
+async function updateBookingStage(bid) {
+  const status = val(`stage_${bid}`);
+  const notes = val(`stnote_${bid}`);
+  const res = await api(`/api/mechanic/bookings/${bid}/status`, { status, notes }, 'PUT');
+  toast(res.message, res.success ? 'success' : 'error');
+  if (res.success) loadMechDashboard();
+}
+
+function openJobCardModal(bid) {
+  const b = MECH_DATA.bookings.find(x => x.id === bid);
+  if (!b) return;
+  const jc = b.job_card || {};
+  document.getElementById('jcModalTitle').textContent = `Job Card ${jc.job_card_number || '(New)'} — ${b.booking_code}`;
+  document.getElementById('jcModalBody').innerHTML = `
+    <ul class="nav nav-tabs mb-3" role="tablist">
+      <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabJC">Job Card &amp; Photos</button></li>
+      <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabInspect">12-Component Inspection</button></li>
+      <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabQuote">Itemised Quotation</button></li>
+    </ul>
+    <div class="tab-content">
+      <div class="tab-pane fade show active" id="tabJC">
+        <div class="row g-2 mb-3">
+          <div class="col-md-4"><label class="form-label small fw-semibold">Odometer (km)</label><input type="number" id="jcOdo" class="form-control" value="${jc.odometer_reading || b.odometer_at_booking || 0}"></div>
+          <div class="col-md-8"><label class="form-label small fw-semibold">Initial Vehicle Condition</label><input type="text" id="jcCond" class="form-control" value="${esc(jc.initial_condition || '')}" placeholder="Body condition, warning lights..."></div>
+          <div class="col-md-6"><label class="form-label small fw-semibold">Identified Issues</label><textarea id="jcIssues" class="form-control" rows="2">${esc(jc.identified_issues || '')}</textarea></div>
+          <div class="col-md-6"><label class="form-label small fw-semibold">Recommended Repairs &amp; Notes</label><textarea id="jcNotes" class="form-control" rows="2">${esc(jc.mechanic_notes || '')}</textarea></div>
+        </div>
+        <button class="btn btn-primary btn-sm mb-3" onclick="saveJobCard(${b.id})">Save Job Card</button>
+        <hr>
+        <h6 class="fw-bold">Before / During / After Repair Photos</h6>
+        <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+          <select id="repPhotoStage" class="form-select form-select-sm" style="width:140px"><option value="before">Before</option><option value="during">During</option><option value="after">After</option></select>
+          <input type="file" id="repPhotoFile" class="form-control form-control-sm" style="max-width:260px" accept="image/*">
+          <button class="btn btn-sm btn-outline-primary" onclick="uploadRepairPhoto(${b.id})">Upload Photo</button>
+        </div>
+        <div class="d-flex flex-wrap gap-2">${(jc.photos || []).map(p => `<div class="border rounded p-1 text-center"><img src="${esc(p.image_path)}" style="height:70px;object-fit:cover"><div class="small">${esc(p.stage)}</div></div>`).join('')}</div>
+      </div>
+
+      <div class="tab-pane fade" id="tabInspect">
+        <div class="table-responsive"><table class="table table-sm align-middle">
+          <thead><tr><th>Component</th><th>Status</th><th>Condition Note</th><th>Action</th><th>Est. Cost (&#8377;)</th><th>Replaced?</th></tr></thead>
+          <tbody>${COMPONENTS.map(c => `
+            <tr>
+              <td class="fw-semibold small">${c.replace('_',' ').toUpperCase()}</td>
+              <td><select class="form-select form-select-sm insp-status" data-comp="${c}"><option value="green">Green (OK)</option><option value="yellow">Yellow (Recommended)</option><option value="red">Red (Urgent/Issue)</option><option value="grey" selected>Grey (Not Checked)</option></select></td>
+              <td><input type="text" class="form-control form-control-sm insp-cond" data-comp="${c}" placeholder="Condition"></td>
+              <td><input type="text" class="form-control form-control-sm insp-act" data-comp="${c}" placeholder="Recommended action"></td>
+              <td><input type="number" class="form-control form-control-sm insp-cost" data-comp="${c}" value="0"></td>
+              <td><input type="checkbox" class="form-check-input insp-rep" data-comp="${c}"></td>
+            </tr>`).join('')}</tbody>
+        </table></div>
+        <button class="btn btn-success btn-sm" onclick="submitInspection(${b.id})">Save Inspection &amp; Update Vehicle Health</button>
+      </div>
+
+      <div class="tab-pane fade" id="tabQuote">
+        <div class="mb-2 d-flex gap-2">
+          <input type="text" id="partLookupQ" class="form-control form-control-sm" placeholder="Search spare parts to add...">
+          <button class="btn btn-sm btn-outline-primary" onclick="lookupPartForQuote()">Search Parts</button>
+        </div>
+        <div id="quotePartResults" class="mb-2"></div>
+        <div id="quoteLines" class="d-grid gap-2 mb-3"></div>
+        <button class="btn btn-sm btn-outline-secondary me-2" onclick="addQuoteLine()">+ Add Labour/Service Line</button>
+        <button class="btn btn-sm btn-primary" onclick="submitQuotation(${b.id})">Send Itemised Quotation to Customer</button>
+      </div>
+    </div>`;
+  addQuoteLine();
+  new bootstrap.Modal(document.getElementById('jobCardModal')).show();
+}
+
+async function saveJobCard(bid) {
+  const res = await api(`/api/mechanic/bookings/${bid}/job-card`, {
+    odometer_reading: parseInt(val('jcOdo') || '0'),
+    initial_condition: val('jcCond'),
+    identified_issues: val('jcIssues'),
+    mechanic_notes: val('jcNotes'),
+  });
+  toast(res.message, res.success ? 'success' : 'error');
+  if (res.success) loadMechDashboard();
+}
+
+async function uploadRepairPhoto(bid) {
+  const f = document.getElementById('repPhotoFile').files[0];
+  if (!f) { toast('Choose an image', 'error'); return; }
+  const fd = new FormData();
+  fd.append('photo', f);
+  fd.append('stage', val('repPhotoStage'));
+  const res = await api(`/api/mechanic/bookings/${bid}/photos`, fd);
+  toast(res.message, res.success ? 'success' : 'error');
+  if (res.success) loadMechDashboard();
+}
+
+async function submitInspection(bid) {
+  const comps = COMPONENTS.map(c => ({
+    component: c,
+    status: document.querySelector(`.insp-status[data-comp="${c}"]`).value,
+    condition: document.querySelector(`.insp-cond[data-comp="${c}"]`).value,
+    action: document.querySelector(`.insp-act[data-comp="${c}"]`).value,
+    estimated_cost: parseFloat(document.querySelector(`.insp-cost[data-comp="${c}"]`).value || '0'),
+    replaced: document.querySelector(`.insp-rep[data-comp="${c}"]`).checked,
+  })).filter(x => x.status !== 'grey' || x.condition || x.replaced);
+  const res = await api(`/api/mechanic/bookings/${bid}/inspect`, {
+    odometer_reading: parseInt(val('jcOdo') || '0'),
+    components: comps,
+  });
+  toast(res.message, res.success ? 'success' : 'error');
+  if (res.success) loadMechDashboard();
+}
+
+function addQuoteLine(desc = '', type = 'labour', price = 500, partId = null, gst = 18) {
+  const div = document.createElement('div');
+  div.className = 'row g-2 align-items-center quote-line';
+  div.innerHTML = `
+    <div class="col-md-2"><select class="form-select form-select-sm ql-type"><option value="labour" ${type==='labour'?'selected':''}>Labour</option><option value="part" ${type==='part'?'selected':''}>Part</option><option value="service" ${type==='service'?'selected':''}>Service</option></select></div>
+    <div class="col-md-4"><input type="text" class="form-control form-control-sm ql-desc" value="${esc(desc)}" placeholder="Description"></div>
+    <div class="col-md-1"><input type="number" class="form-control form-control-sm ql-qty" value="1" min="1"></div>
+    <div class="col-md-2"><input type="number" class="form-control form-control-sm ql-price" value="${price}" placeholder="Unit Price"></div>
+    <div class="col-md-1"><input type="number" class="form-control form-control-sm ql-gst" value="${gst}" title="GST %"></div>
+    <div class="col-md-2"><label class="small"><input type="checkbox" class="ql-add"> Extra Repair</label><input type="hidden" class="ql-pid" value="${partId || ''}"></div>`;
+  document.getElementById('quoteLines').appendChild(div);
+}
+
+async function lookupPartForQuote() {
+  const q = val('partLookupQ');
+  const res = await fetchJSON(`/api/parts?search=${encodeURIComponent(q)}&per_page=5`);
+  const box = document.getElementById('quotePartResults');
+  if (!res.success || !res.data.length) { box.innerHTML = '<small class="text-muted">No parts found.</small>'; return; }
+  box.innerHTML = res.data.map(p => `<button class="btn btn-xs btn-outline-info btn-sm me-1 mb-1" onclick="addQuoteLine('${esc(p.name)}','part',${p.selling_price},${p.id},${p.gst_rate})">+ ${esc(p.name)} (${fmtINR(p.selling_price)})</button>`).join('');
+}
+
+async function submitQuotation(bid) {
+  const items = Array.from(document.querySelectorAll('.quote-line')).map(row => ({
+    item_type: row.querySelector('.ql-type').value,
+    description: row.querySelector('.ql-desc').value,
+    quantity: parseInt(row.querySelector('.ql-qty').value || '1'),
+    unit_price: parseFloat(row.querySelector('.ql-price').value || '0'),
+    tax_rate: parseFloat(row.querySelector('.ql-gst').value || '18'),
+    is_additional: row.querySelector('.ql-add').checked,
+    part_id: row.querySelector('.ql-pid').value || null,
+  })).filter(i => i.description && i.unit_price > 0);
+  const res = await api(`/api/mechanic/bookings/${bid}/quotation`, { items });
+  toast(res.message, res.success ? 'success' : 'error');
+  if (res.success) { bootstrap.Modal.getInstance(document.getElementById('jobCardModal')).hide(); loadMechDashboard(); }
+}
+
+function renderTowing() {
+  const el = document.getElementById('mechTowing');
+  if (!MECH_DATA.towing_requests.length) { el.innerHTML = '<div class="ac-card">No towing requests for your garage.</div>'; return; }
+  el.innerHTML = `<div class="d-grid gap-3">` + MECH_DATA.towing_requests.map(t => `
+    <div class="ac-card border-danger">
+      <div class="d-flex flex-wrap justify-content-between gap-2">
+        <div>
+          <strong class="mono text-danger">${esc(t.towing_code)}</strong> <span class="badge bg-danger">${esc(t.current_status)}</span>
+          <div class="small mt-1"><strong>${esc(t.emergency_type)}</strong> &bull; ${esc(t.vehicle)} &bull; Customer: ${esc(t.customer_name)} (${esc(t.customer_phone || '')})</div>
+          <div class="small text-muted">Pickup: ${esc(t.pickup_address)} &bull; Est Charge: ${fmtINR(t.estimated_charge)}</div>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+          ${t.current_status === 'Awaiting acceptance' ? `
+            <button class="btn btn-sm btn-success" onclick="acceptTowing(${t.id})">Accept &amp; Assign Operator</button>
+            <button class="btn btn-sm btn-outline-danger" onclick="rejectTowing(${t.id})">Reject</button>` : ''}
+          <button class="btn btn-sm btn-outline-info" onclick="shareTowLocation(${t.id})"><i class="fas fa-location-arrow me-1"></i>Share Operator GPS</button>
+        </div>
+      </div>
+      <div class="mt-2 pt-2 border-top d-flex flex-wrap gap-2 align-items-center">
+        <select id="tstage_${t.id}" class="form-select form-select-sm" style="max-width:250px">
+          ${TOW_STAGES.map(s => `<option value="${esc(s)}" ${s===t.current_status?'selected':''}>${esc(s)}</option>`).join('')}
+        </select>
+        <button class="btn btn-sm btn-primary" onclick="updateTowStage(${t.id})">Update Towing Stage</button>
+      </div>
+    </div>`).join('') + `</div>`;
+}
+
+async function acceptTowing(tid) {
+  const op = prompt('Towing operator name:', MECH_DATA.mechanic.name) || MECH_DATA.mechanic.name;
+  const phone = prompt('Operator phone:', MECH_DATA.garage.phone || '') || '';
+  const truck = prompt('Tow truck reg number:', 'TS09TOW101') || 'TOW-01';
+  const res = await api(`/api/mechanic/towing/${tid}/accept`, { operator_name: op, operator_phone: phone, tow_vehicle_number: truck });
+  toast(res.message, res.success ? 'success' : 'error');
+  if (res.success) loadMechDashboard();
+}
+async function rejectTowing(tid) {
+  const res = await api(`/api/mechanic/towing/${tid}/reject`, { reason: 'Tow vehicle busy' });
+  toast(res.message, res.success ? 'success' : 'error');
+  if (res.success) loadMechDashboard();
+}
+async function updateTowStage(tid) {
+  const res = await api(`/api/mechanic/towing/${tid}/status`, { status: val(`tstage_${tid}`) }, 'PUT');
+  toast(res.message, res.success ? 'success' : 'error');
+  if (res.success) loadMechDashboard();
+}
+function shareTowLocation(tid) {
+  if (!navigator.geolocation) { toast('Browser geolocation unsupported', 'error'); return; }
+  navigator.geolocation.getCurrentPosition(async pos => {
+    const res = await api(`/api/mechanic/towing/${tid}/location`, { lat: pos.coords.latitude, lng: pos.coords.longitude });
+    toast(res.message, res.success ? 'success' : 'error');
+  }, () => toast('Location permission denied', 'error'));
+}
+
+function renderGarageSettings() {
+  const g = MECH_DATA.garage;
+  document.getElementById('mechGarage').innerHTML = `
+    <div class="ac-card">
+      <h5 class="fw-bold mb-3">Garage Profile &amp; Availability</h5>
+      <div class="row g-3">
+        <div class="col-md-6"><label class="form-label small fw-semibold">Garage Name</label><input id="gName" class="form-control" value="${esc(g.name)}"></div>
+        <div class="col-md-6"><label class="form-label small fw-semibold">Working Hours</label><input id="gHours" class="form-control" value="${esc(g.working_hours || '')}"></div>
+        <div class="col-md-8"><label class="form-label small fw-semibold">Address</label><input id="gAddr" class="form-control" value="${esc(g.address)}"></div>
+        <div class="col-md-4"><label class="form-label small fw-semibold">City</label><input id="gCity" class="form-control" value="${esc(g.city || '')}"></div>
+        <div class="col-md-3"><label class="form-label small fw-semibold">Towing Base (&#8377;)</label><input id="gTowBase" type="number" class="form-control" value="${g.towing_base_charge}"></div>
+        <div class="col-md-3"><label class="form-label small fw-semibold">Towing / km (&#8377;)</label><input id="gTowKm" type="number" class="form-control" value="${g.towing_per_km_charge}"></div>
+        <div class="col-md-3 d-flex align-items-end"><div class="form-check"><input class="form-check-input" type="checkbox" id="gOffersTow" ${g.offers_towing ? 'checked' : ''}><label class="form-check-label small fw-semibold" for="gOffersTow">Offers Towing</label></div></div>
+        <div class="col-md-3 d-flex align-items-end"><div class="form-check"><input class="form-check-input" type="checkbox" id="gAvail" ${g.is_available ? 'checked' : ''}><label class="form-check-label small fw-semibold" for="gAvail">Available Now</label></div></div>
+      </div>
+      <button class="btn btn-primary mt-3" onclick="saveGarageProfile()">Save Garage Settings</button>
+    </div>`;
+}
+
+async function saveGarageProfile() {
+  const res = await api('/api/mechanic/garage', {
+    name: val('gName'), working_hours: val('gHours'), address: val('gAddr'), city: val('gCity'),
+    towing_base_charge: parseFloat(val('gTowBase') || '500'),
+    towing_per_km_charge: parseFloat(val('gTowKm') || '35'),
+    offers_towing: document.getElementById('gOffersTow').checked,
+    is_available: document.getElementById('gAvail').checked,
+  }, 'PUT');
+  toast(res.message, res.success ? 'success' : 'error');
+  if (res.success) loadMechDashboard();
+}
+</script>
+{% endblock %}

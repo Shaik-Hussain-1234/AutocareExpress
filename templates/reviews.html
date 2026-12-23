@@ -1,87 +1,93 @@
 {% extends "base.html" %}
-{% block title %}Reviews - AutoCare Express{% endblock %}
+{% block title %}Verified Customer Reviews - AutoCare Express{% endblock %}
 {% block content %}
-<div class="page-header"><h1><i class="fas fa-star"></i> Customer Reviews</h1><p>See what our customers say about us</p></div>
-<div class="container">
-  <div id="alertBox"></div>
-
-  <!-- Submit Review -->
-  <div class="review-form-card" id="reviewFormCard">
-    <h3><i class="fas fa-pen"></i> Write a Review</h3>
-    <div id="reviewAuthNote" style="display:none"><p>Please <a href="/login">login</a> to submit a review.</p></div>
-    <div id="reviewForm">
-      <div class="star-select" id="starSelect">
-        <span>Rating: </span>
-        <span class="star" onclick="setRating(1)">★</span>
-        <span class="star" onclick="setRating(2)">★</span>
-        <span class="star" onclick="setRating(3)">★</span>
-        <span class="star" onclick="setRating(4)">★</span>
-        <span class="star" onclick="setRating(5)">★</span>
-        <span id="ratingLabel" style="margin-left:0.5rem;color:#888">No rating selected</span>
-      </div>
-      <div class="form-group" style="margin-top:1rem">
-        <label>Your Comment</label>
-        <textarea id="reviewComment" rows="3" placeholder="Share your experience..."></textarea>
-      </div>
-      <div class="form-group">
-        <label>Booking ID (optional)</label>
-        <input type="number" id="reviewBookingId" placeholder="e.g. 12">
-      </div>
-      <button class="btn btn-primary" onclick="submitReview()"><i class="fas fa-paper-plane"></i> Submit Review</button>
-    </div>
+<div class="page-banner">
+  <div class="container">
+    <h2 class="fw-bold mb-1"><i class="fas fa-star me-2 text-warning"></i>Verified Customer Reviews</h2>
+    <p class="mb-0 text-white-50">Genuine feedback from verified service bookings and spare parts purchases</p>
   </div>
+</div>
 
-  <!-- Reviews List -->
-  <div class="reviews-stats" id="reviewsStats"></div>
-  <div class="reviews-list" id="reviewsList">
-    <div class="loading-spinner"><i class="fas fa-spinner fa-spin"></i></div>
+<div class="container py-4">
+  <div id="alertBox"></div>
+  <div class="row g-4">
+    <div class="col-lg-5">
+      <div class="ac-card">
+        <h5 class="fw-bold mb-3">Write a Verified Review</h5>
+        <form onsubmit="submitReview(event)" class="row g-3">
+          <div class="col-12">
+            <label class="form-label small">Review Target</label>
+            <select class="form-select" id="revTargetType">
+              <option value="garage">Service Centre / Garage</option>
+              <option value="product">Spare Part</option>
+            </select>
+          </div>
+          <div class="col-12">
+            <label class="form-label small">Garage or Product ID</label>
+            <input type="number" class="form-control" id="revTargetId" placeholder="e.g. 1" required>
+          </div>
+          <div class="col-12">
+            <label class="form-label small">Rating (1-5)</label>
+            <select class="form-select" id="revRating">
+              <option value="5">5 - Excellent</option>
+              <option value="4">4 - Very Good</option>
+              <option value="3">3 - Good</option>
+              <option value="2">2 - Fair</option>
+              <option value="1">1 - Poor</option>
+            </select>
+          </div>
+          <div class="col-12">
+            <label class="form-label small">Your Feedback</label>
+            <textarea class="form-control" id="revComment" rows="3" required></textarea>
+          </div>
+          <div class="col-12"><button class="btn btn-primary w-100 rounded-pill" type="submit">Submit Review</button></div>
+        </form>
+      </div>
+    </div>
+    <div class="col-lg-7">
+      <div class="ac-card">
+        <h5 class="fw-bold mb-3">Recent Reviews</h5>
+        <div id="reviewsList" class="d-grid gap-3">Loading reviews...</div>
+      </div>
+    </div>
   </div>
 </div>
 {% endblock %}
+
 {% block scripts %}
 <script>
-let selectedRating=0;
-
-function setRating(r){
-  selectedRating=r;
-  document.querySelectorAll('.star').forEach((s,i)=>{ s.classList.toggle('selected',i<r); });
-  document.getElementById('ratingLabel').textContent=`${r}/5 Stars`;
-}
-
-async function loadReviews(){
-  const res=await fetchJSON('/api/reviews');
-  const el=document.getElementById('reviewsList');
-  if(!res.data||!res.data.length){ el.innerHTML='<p class="no-results">No reviews yet. Be the first!</p>'; return; }
-  const avg=(res.data.reduce((a,r)=>a+r.rating,0)/res.data.length).toFixed(1);
-  document.getElementById('reviewsStats').innerHTML=`
-    <div class="avg-rating"><span class="big-rating">${avg}</span><div class="avg-stars">${'★'.repeat(Math.round(avg))}${'☆'.repeat(5-Math.round(avg))}</div><span>${res.data.length} reviews</span></div>`;
-  el.innerHTML=res.data.map(r=>`
-    <div class="review-card-full">
-      <div class="review-top">
-        <div class="review-avatar">${r.user_name[0].toUpperCase()}</div>
-        <div>
-          <b>${r.user_name}</b>
-          <div class="review-stars-sm">${'★'.repeat(r.rating)}${'☆'.repeat(5-r.rating)}</div>
-        </div>
-        <span class="review-date">${r.created_at.split(' ')[0]}</span>
+async function loadReviews() {
+  const res = await fetchJSON('/api/reviews');
+  const list = res.data || [];
+  const box = document.getElementById('reviewsList');
+  if (!list.length) {
+    box.innerHTML = '<div class="text-muted">No reviews published yet.</div>';
+    return;
+  }
+  box.innerHTML = list.map(r => `
+    <div class="p-3 border rounded">
+      <div class="d-flex justify-content-between align-items-center mb-1">
+        <strong>${esc(r.user_name || 'Verified Customer')}</strong>
+        <span class="badge bg-warning text-dark">${'★'.repeat(r.rating || 5)}</span>
       </div>
-      <p class="review-text">${r.comment||'No comment provided.'}</p>
-      ${r.booking_id?`<span class="booking-ref">Booking #${r.booking_id}</span>`:''}
+      <div class="small text-muted mb-1">${esc(r.target_type || '')} #${r.target_id || ''}</div>
+      <p class="small mb-0">${esc(r.comment || '')}</p>
     </div>
   `).join('');
 }
 
-async function submitReview(){
-  if(!selectedRating){ showAlert('Please select a rating','error'); return; }
-  const res=await api('/api/reviews',{rating:selectedRating,comment:val('reviewComment'),booking_id:val('reviewBookingId')||null});
-  showAlert(res.message,res.success?'success':'error');
-  if(res.success){ selectedRating=0; document.querySelectorAll('.star').forEach(s=>s.classList.remove('selected')); document.getElementById('reviewComment').value=''; loadReviews(); }
+async function submitReview(e) {
+  e.preventDefault();
+  const res = await api('/api/reviews', {
+    target_type: val('revTargetType'),
+    target_id: Number(val('revTargetId')),
+    rating: Number(val('revRating')),
+    comment: val('revComment'),
+  }, 'POST');
+  toast(res.message || 'Submitted', res.success ? 'success' : 'error');
+  if (res.success) { e.target.reset(); loadReviews(); }
 }
 
-document.addEventListener('DOMContentLoaded',async()=>{
-  loadReviews();
-  const meRes=await fetchJSON('/api/me');
-  if(!meRes.success){ document.getElementById('reviewForm').style.display='none'; document.getElementById('reviewAuthNote').style.display='block'; }
-});
+loadReviews();
 </script>
 {% endblock %}

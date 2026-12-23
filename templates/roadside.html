@@ -1,0 +1,186 @@
+{% extends "base.html" %}
+{% block title %}Emergency Roadside Assistance & Towing - AutoCare Express{% endblock %}
+{% block content %}
+<div class="page-banner" style="background:linear-gradient(135deg,#7f1d1d,#dc2626)">
+  <div class="container">
+    <h2 class="fw-bold mb-1"><i class="fas fa-truck-pickup me-2"></i>Emergency Roadside Assistance & Towing</h2>
+    <p class="mb-0 text-white-50">Dispatch verified towing-enabled garages and track your vehicle rescue in real time</p>
+  </div>
+</div>
+
+<div class="container py-4">
+  <div class="alert alert-danger d-flex align-items-center gap-3 mb-4">
+    <i class="fas fa-exclamation-triangle fa-2x"></i>
+    <div>
+      <strong>Safety First:</strong> If anyone is injured or in immediate danger, please call national emergency services (<strong>112</strong> / Ambulance <strong>108</strong>) immediately before requesting vehicle towing.
+    </div>
+  </div>
+
+  <div id="alertBox"></div>
+
+  <div class="row g-4">
+    <div class="col-lg-6">
+      <div class="ac-card">
+        <h5 class="fw-bold mb-3"><i class="fas fa-sos text-danger me-2"></i>Request Emergency Towing</h5>
+        <form id="towingForm" onsubmit="submitTowing(event)">
+          <div class="mb-3">
+            <label class="form-label small fw-semibold">Affected Vehicle</label>
+            <select class="form-select" id="towVehicleId"></select>
+          </div>
+          <div class="mb-3">
+            <label class="form-label small fw-semibold">Emergency / Breakdown Category *</label>
+            <select class="form-select" id="towEmergency" required>
+              <option value="breakdown">Vehicle Breakdown</option>
+              <option value="accident">Accident-Related Damage</option>
+              <option value="engine_overheating">Engine Overheating</option>
+              <option value="battery_failure">Battery Failure</option>
+              <option value="flat_tyre">Flat Tyre</option>
+              <option value="not_starting">Vehicle Not Starting</option>
+              <option value="mechanical_failure">Mechanical Failure</option>
+              <option value="stuck_on_road">Vehicle Stuck on Road</option>
+              <option value="garage_transport">Transport to Garage</option>
+            </select>
+          </div>
+          <div class="mb-3">
+            <label class="form-label small fw-semibold">Pickup Location *</label>
+            <div class="input-group">
+              <input class="form-control" id="towPickupAddress" placeholder="Enter street, landmark, highway km..." required>
+              <button type="button" class="btn btn-outline-primary" onclick="useCurrentGps()"><i class="fas fa-location-crosshairs"></i> GPS</button>
+            </div>
+            <small class="text-muted" id="gpsHint">Grant GPS permission for accurate distance & ETA calculation.</small>
+          </div>
+          <div class="mb-3">
+            <label class="form-label small fw-semibold">Destination Towing-Enabled Garage *</label>
+            <select class="form-select" id="towGarageId" required onchange="updateTowEstimate()"></select>
+            <div class="small text-info mt-1" id="towEstimate"></div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label small fw-semibold">Incident Photos (Optional)</label>
+            <input type="file" class="form-control" id="towPhotos" accept="image/*" multiple>
+          </div>
+          <div class="mb-3">
+            <label class="form-label small fw-semibold">Additional Notes</label>
+            <textarea class="form-control" id="towNotes" rows="2" placeholder="Describe vehicle state or exact lane/landmark..."></textarea>
+          </div>
+          <button class="btn btn-danger w-100 rounded-pill py-2 fw-bold" type="submit"><i class="fas fa-truck-pickup me-2"></i>Confirm Towing Request</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="col-lg-6">
+      <div class="ac-card h-100">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h5 class="fw-bold mb-0"><i class="fas fa-route text-primary me-2"></i>My Towing Requests</h5>
+          <button class="btn btn-sm btn-outline-secondary rounded-pill" onclick="loadMyTowing()"><i class="fas fa-sync"></i> Refresh</button>
+        </div>
+        <div id="myTowingList">Loading your towing requests...</div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let towLat = null, towLng = null;
+let providersCache = [];
+
+async function initRoadside() {
+  const [vRes, pRes] = await Promise.all([fetchJSON('/api/vehicles'), fetchJSON('/api/towing/providers')]);
+  const vehicles = vRes.data || [];
+  document.getElementById('towVehicleId').innerHTML = vehicles.length
+    ? vehicles.map(v => `<option value="${v.id}">${esc(v.brand)} ${esc(v.model)} (${esc(v.reg_number)})</option>`).join('')
+    : '<option value="">-- No registered vehicle (general request) --</option>';
+
+  providersCache = pRes.data || [];
+  const gSel = document.getElementById('towGarageId');
+  if (!providersCache.length) {
+    gSel.innerHTML = '<option value="">No towing-enabled garages currently available</option>';
+  } else {
+    gSel.innerHTML = providersCache.map(g => `<option value="${g.id}">${esc(g.name)} (${esc(g.city)}) – Base ${fmtINR(g.towing_base_charge || 500)}</option>`).join('');
+    updateTowEstimate();
+  }
+  loadMyTowing();
+}
+
+function useCurrentGps() {
+  if (!navigator.geolocation) return toast('Geolocation unavailable', 'error');
+  navigator.geolocation.getCurrentPosition(async pos => {
+    towLat = pos.coords.latitude;
+    towLng = pos.coords.longitude;
+    document.getElementById('gpsHint').textContent = `GPS locked: ${towLat.toFixed(5)}, ${towLng.toFixed(5)}`;
+    if (!val('towPickupAddress')) {
+      document.getElementById('towPickupAddress').value = `GPS (${towLat.toFixed(5)}, ${towLng.toFixed(5)})`;
+    }
+    const pRes = await fetchJSON(`/api/towing/providers?lat=${towLat}&lng=${towLng}`);
+    providersCache = pRes.data || [];
+    document.getElementById('towGarageId').innerHTML = providersCache.map(g =>
+      `<option value="${g.id}">${esc(g.name)} (${g.distance_km ? g.distance_km + ' km' : esc(g.city)})</option>`
+    ).join('');
+    updateTowEstimate();
+    toast('GPS location locked!', 'success');
+  }, () => toast('Location permission denied. Enter pickup address manually.', 'error'));
+}
+
+function updateTowEstimate() {
+  const gid = Number(val('towGarageId'));
+  const g = providersCache.find(x => x.id === gid);
+  if (!g) return;
+  const est = g.estimated_towing_charge ? `Est. Charge: ${fmtINR(g.estimated_towing_charge)}` : `Base Charge: ${fmtINR(g.towing_base_charge || 500)} + ${fmtINR(g.towing_per_km_charge || 35)}/km`;
+  const eta = g.eta_mins ? ` • ETA ~${g.eta_mins} mins` : '';
+  document.getElementById('towEstimate').textContent = est + eta;
+}
+
+async function submitTowing(e) {
+  e.preventDefault();
+  if (!val('towGarageId')) return toast('No towing-enabled garage selected.', 'error');
+  const fd = new FormData();
+  if (val('towVehicleId')) fd.append('vehicle_id', val('towVehicleId'));
+  fd.append('emergency_type', val('towEmergency'));
+  fd.append('pickup_address', val('towPickupAddress'));
+  fd.append('destination_garage_id', val('towGarageId'));
+  fd.append('notes', val('towNotes'));
+  if (towLat !== null) { fd.append('pickup_lat', towLat); fd.append('pickup_lng', towLng); }
+  Array.from(document.getElementById('towPhotos').files || []).slice(0, 4).forEach(f => fd.append('photos', f));
+
+  const res = await api('/api/towing/requests', fd, 'POST');
+  toast(res.message || 'Submitted', res.success ? 'success' : 'error');
+  if (res.success) {
+    document.getElementById('towingForm').reset();
+    loadMyTowing();
+  }
+}
+
+async function loadMyTowing() {
+  const res = await fetchJSON('/api/towing/my');
+  const list = res.data || [];
+  const box = document.getElementById('myTowingList');
+  if (!list.length) {
+    box.innerHTML = '<div class="text-muted text-center py-4">No emergency towing requests yet.</div>';
+    return;
+  }
+  box.innerHTML = list.map(t => `
+    <div class="p-3 border rounded mb-3">
+      <div class="d-flex justify-content-between align-items-center mb-1">
+        <strong class="font-monospace">${esc(t.towing_code)}</strong>
+        <span class="badge bg-danger">${esc(t.status)}</span>
+      </div>
+      <div class="small text-muted mb-1">${esc(t.emergency_type)} • Pickup: ${esc(t.pickup_address)}</div>
+      <div class="small mb-2">Garage: <strong>${esc(t.destination_garage_name || 'Assigned Garage')}</strong> • Est: <strong>${fmtINR(t.estimated_charge)}</strong></div>
+      ${t.last_reported_location ? `<div class="small text-info mb-2"><i class="fas fa-map-pin me-1"></i>Last Reported: ${esc(t.last_reported_location)}</div>` : ''}
+      ${t.linked_booking_id ? `<a href="/tracking" class="btn btn-sm btn-outline-primary rounded-pill me-1">Track Linked Repair</a>` : ''}
+      ${['Request submitted', 'Awaiting acceptance'].includes(t.status) ? `<button class="btn btn-sm btn-outline-danger rounded-pill" onclick="cancelTowing(${t.id})">Cancel</button>` : ''}
+    </div>
+  `).join('');
+}
+
+async function cancelTowing(tid) {
+  if (!confirm('Cancel this towing request?')) return;
+  const res = await api(`/api/towing/requests/${tid}/cancel`, {}, 'POST');
+  toast(res.message || 'Cancelled', res.success ? 'success' : 'error');
+  loadMyTowing();
+}
+
+initRoadside();
+</script>
+{% endblock %}

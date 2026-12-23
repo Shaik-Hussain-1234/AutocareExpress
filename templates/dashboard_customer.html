@@ -1,0 +1,202 @@
+{% extends "base.html" %}
+{% block title %}Customer Dashboard – AutoCare Express{% endblock %}
+{% block content %}
+<div class="container py-4">
+  <div id="dashSkeleton" class="row g-3">
+    <div class="col-12"><div class="skeleton" style="height:110px"></div></div>
+    <div class="col-md-3"><div class="skeleton" style="height:95px"></div></div>
+    <div class="col-md-3"><div class="skeleton" style="height:95px"></div></div>
+    <div class="col-md-3"><div class="skeleton" style="height:95px"></div></div>
+    <div class="col-md-3"><div class="skeleton" style="height:95px"></div></div>
+  </div>
+  <div id="dashContent" style="display:none"></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', loadCustomerDash);
+
+async function loadCustomerDash() {
+  const res = await fetchJSON('/api/customer/dashboard');
+  if (!res.success) { toast(res.message || 'Please login', 'error'); return; }
+  const d = res.data;
+  const c = d.customer;
+
+  document.getElementById('dashSkeleton').style.display = 'none';
+  const root = document.getElementById('dashContent');
+  root.style.display = 'block';
+
+  const avatar = c.profile_photo
+    ? `<img src="${esc(c.profile_photo)}" class="rounded-circle object-fit-cover border border-2 border-info" style="width:64px;height:64px" alt="Profile">`
+    : `<div class="rounded-circle bg-primary text-white d-grid place-items-center fw-bold fs-4" style="width:64px;height:64px">${esc(c.name[0].toUpperCase())}</div>`;
+
+  root.innerHTML = `
+    <!-- Welcome Header -->
+    <div class="ac-card mb-4" style="background:linear-gradient(135deg,#0B162C,#1E3A8A);color:#fff">
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+        <div class="d-flex align-items-center gap-3">
+          ${avatar}
+          <div>
+            <span class="badge bg-info bg-opacity-25 text-info mb-1">Customer Dashboard &bull; ${c.loyalty_points || 0} Loyalty Pts</span>
+            <h2 class="fw-bold mb-0">Welcome back, ${esc(c.name)}!</h2>
+            <p class="small text-light opacity-75 mb-0">${esc(c.email)} ${c.phone ? '&bull; ' + esc(c.phone) : ''}</p>
+          </div>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+          <a href="/garage" class="btn btn-light btn-sm fw-semibold"><i class="fas fa-plus me-1"></i>Add Vehicle</a>
+          <a href="/booking" class="btn btn-primary btn-sm fw-semibold"><i class="fas fa-calendar-plus me-1"></i>Book Service</a>
+          <a href="/diagnostics" class="btn btn-info btn-sm text-dark fw-semibold"><i class="fas fa-brain me-1"></i>AI Damage Detection</a>
+          <a href="/roadside" class="btn btn-danger btn-sm fw-semibold"><i class="fas fa-truck-pickup me-1"></i>Request Towing</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- 10 Quick Action Bar -->
+    <div class="ac-card mb-4">
+      <h6 class="fw-bold mb-3"><i class="fas fa-bolt text-primary me-1"></i> Quick Actions</h6>
+      <div class="d-flex flex-wrap gap-2">
+        <a href="/garage" class="btn btn-outline-primary btn-sm"><i class="fas fa-car me-1"></i>Add Vehicle</a>
+        <a href="/booking" class="btn btn-outline-primary btn-sm"><i class="fas fa-calendar-check me-1"></i>Book Service</a>
+        <a href="/diagnostics" class="btn btn-outline-success btn-sm"><i class="fas fa-heartbeat me-1"></i>Check Vehicle Health</a>
+        <a href="/diagnostics#damageTab" class="btn btn-outline-info btn-sm"><i class="fas fa-camera me-1"></i>AI Damage Detection</a>
+        <a href="/parts" class="btn btn-outline-primary btn-sm"><i class="fas fa-cogs me-1"></i>Buy Spare Parts</a>
+        <a href="/tracking" class="btn btn-outline-secondary btn-sm"><i class="fas fa-route me-1"></i>Track Service</a>
+        <a href="/orders" class="btn btn-outline-secondary btn-sm"><i class="fas fa-box me-1"></i>Track Order</a>
+        <a href="/roadside" class="btn btn-outline-danger btn-sm"><i class="fas fa-truck-pickup me-1"></i>Request Towing</a>
+        <a href="/nearby-mechanics" class="btn btn-outline-primary btn-sm"><i class="fas fa-comments me-1"></i>Contact Mechanic</a>
+        <a href="/account#invoicesTab" class="btn btn-outline-dark btn-sm"><i class="fas fa-file-pdf me-1"></i>Download Invoice</a>
+      </div>
+    </div>
+
+    <!-- KPI Row -->
+    <div class="row g-3 mb-4">
+      <div class="col-6 col-lg-3"><div class="kpi-card"><div class="kpi-icon bg-primary bg-opacity-10 text-primary"><i class="fas fa-car"></i></div><div><div class="fs-4 fw-bold">${d.counts.vehicles}</div><div class="small text-muted">Registered Vehicles</div></div></div></div>
+      <div class="col-6 col-lg-3"><div class="kpi-card"><div class="kpi-icon bg-info bg-opacity-10 text-info"><i class="fas fa-wrench"></i></div><div><div class="fs-4 fw-bold">${d.counts.active_bookings}</div><div class="small text-muted">Active Bookings</div></div></div></div>
+      <div class="col-6 col-lg-3"><div class="kpi-card"><div class="kpi-icon bg-warning bg-opacity-10 text-warning"><i class="fas fa-box"></i></div><div><div class="fs-4 fw-bold">${d.counts.active_orders}</div><div class="small text-muted">Active Parts Orders</div></div></div></div>
+      <div class="col-6 col-lg-3"><div class="kpi-card"><div class="kpi-icon bg-danger bg-opacity-10 text-danger"><i class="fas fa-wallet"></i></div><div><div class="fs-4 fw-bold">${d.counts.pending_payments}</div><div class="small text-muted">Pending Payments</div></div></div></div>
+    </div>
+
+    <!-- Expenditure + Vehicle Health -->
+    <div class="row g-4 mb-4">
+      <div class="col-lg-5">
+        <div class="ac-card h-100">
+          <h5 class="fw-bold mb-3">Expenditure Overview</h5>
+          <div class="row g-2 mb-3">
+            <div class="col-6"><div class="p-3 rounded-3 border"><div class="small text-muted">Total Service Spend</div><div class="fs-5 fw-bold text-primary">${fmtINR(d.expenditure.service_total)}</div></div></div>
+            <div class="col-6"><div class="p-3 rounded-3 border"><div class="small text-muted">Total Parts Spend</div><div class="fs-5 fw-bold text-info">${fmtINR(d.expenditure.parts_total)}</div></div></div>
+          </div>
+          <canvas id="spendChart" height="170"></canvas>
+        </div>
+      </div>
+
+      <div class="col-lg-7">
+        <div class="ac-card h-100">
+          <div class="d-flex justify-content-between align-items-center mb-3">
+            <h5 class="fw-bold mb-0">Vehicle Health Summary</h5>
+            <a href="/garage" class="small fw-semibold">Manage Garage &rarr;</a>
+          </div>
+          ${d.vehicle_health.length ? d.vehicle_health.map(vh => `
+            <div class="p-3 rounded-3 border mb-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+              <div>
+                <a href="/vehicles/${vh.vehicle_id}" class="fw-bold">${esc(vh.name)}</a>
+                <span class="badge bg-secondary ms-1 mono">${esc(vh.reg_number)}</span>
+                <div class="small text-muted">${vh.odometer.toLocaleString('en-IN')} km &bull; ${vh.overdue_count} overdue, ${vh.due_soon_count} due soon</div>
+              </div>
+              <div class="d-flex align-items-center gap-2">
+                <span class="badge px-3 py-2" style="background:${vh.color};color:#fff">${vh.score !== null ? vh.score + '/100' : 'Insufficient Data'}</span>
+                <a href="/vehicles/${vh.vehicle_id}" class="btn btn-sm btn-outline-primary">Profile</a>
+              </div>
+            </div>`).join('') : '<p class="text-muted small">No vehicles registered yet. <a href="/garage">Add your first vehicle</a>.</p>'}
+        </div>
+      </div>
+    </div>
+
+    <!-- Bookings, Orders & Expiry Reminders -->
+    <div class="row g-4 mb-4">
+      <div class="col-lg-6">
+        <div class="ac-card h-100">
+          <h5 class="fw-bold mb-3">Active Service Bookings &amp; Towing</h5>
+          ${d.active_bookings.length ? d.active_bookings.map(b => `
+            <div class="p-3 rounded-3 border mb-2">
+              <div class="d-flex justify-content-between">
+                <strong class="mono">${esc(b.booking_code)}</strong>
+                <span class="badge bg-primary">${esc(b.status)}</span>
+              </div>
+              <div class="small text-muted">${esc(b.garage_name)} &bull; ${esc(b.scheduled_date)} (${esc(b.time_slot)})</div>
+              <div class="progress my-2" style="height:6px"><div class="progress-bar" style="width:${b.progress_pct}%"></div></div>
+              <div class="d-flex justify-content-between align-items-center">
+                <span class="small fw-semibold">Est/Final: ${fmtINR(b.final_amount || b.estimated_price)} (${esc(b.payment_status)})</span>
+                <a href="/tracking?code=${encodeURIComponent(b.booking_code)}" class="btn btn-sm btn-outline-primary">Track</a>
+              </div>
+            </div>`).join('') : '<p class="text-muted small">No active service bookings.</p>'}
+          ${d.active_towing.length ? `<hr><h6 class="fw-bold text-danger">Emergency Towing Requests</h6>` + d.active_towing.map(t => `
+            <div class="p-2 rounded-3 border border-danger mb-2 d-flex justify-content-between align-items-center">
+              <div><strong class="mono">${esc(t.towing_code)}</strong> <span class="badge bg-danger">${esc(t.current_status)}</span><div class="small text-muted">${esc(t.emergency_type)} &rarr; ${esc(t.garage_name)}</div></div>
+              <a href="/roadside?code=${encodeURIComponent(t.towing_code)}" class="btn btn-sm btn-danger">Track</a>
+            </div>`).join('') : ''}
+        </div>
+      </div>
+
+      <div class="col-lg-6">
+        <div class="ac-card h-100">
+          <h5 class="fw-bold mb-3">Upcoming Maintenance &amp; Expiry Reminders</h5>
+          ${d.expiry_reminders.map(er => `
+            <div class="alert ${er.expired ? 'alert-danger' : 'alert-warning'} py-2 small mb-2">
+              <strong>${esc(er.type)} ${er.expired ? 'EXPIRED' : 'Expiring Soon'}:</strong> ${esc(er.vehicle)} (${esc(er.expiry_date)})
+            </div>`).join('')}
+          ${d.upcoming_maintenance.length ? d.upcoming_maintenance.slice(0, 4).map(um => `
+            <div class="p-2 rounded-3 border mb-2 d-flex justify-content-between align-items-center">
+              <div>
+                <span class="health-pill health-${um.status}">${esc(um.component)}</span>
+                <div class="small text-muted mt-1">${esc(um.vehicle_name)} &bull; ${esc(um.action)}</div>
+              </div>
+              <a href="/booking" class="btn btn-sm btn-primary">Book</a>
+            </div>`).join('') : '<p class="text-muted small">All recorded maintenance schedules are up to date.</p>'}
+        </div>
+      </div>
+    </div>
+
+    <!-- Recommended Parts, Recent Invoices, Orders & Support -->
+    <div class="row g-4">
+      <div class="col-lg-6">
+        <div class="ac-card h-100">
+          <div class="d-flex justify-content-between align-items-center mb-3">
+            <h5 class="fw-bold mb-0">Compatible Spare Parts &amp; Active Orders</h5>
+            <a href="/orders" class="small fw-semibold">All Orders &rarr;</a>
+          </div>
+          ${d.recommended_parts.map(p => `
+            <div class="d-flex justify-content-between align-items-center py-2 border-bottom">
+              <div><div class="fw-semibold small">${esc(p.name)}</div><div class="text-muted" style="font-size:0.75rem">${esc(p.brand)} &bull; ${fmtINR(p.selling_price)}</div></div>
+              <a href="/parts?search=${encodeURIComponent(p.name)}" class="btn btn-sm btn-outline-primary">Buy</a>
+            </div>`).join('')}
+        </div>
+      </div>
+
+      <div class="col-lg-6">
+        <div class="ac-card h-100">
+          <div class="d-flex justify-content-between align-items-center mb-3">
+            <h5 class="fw-bold mb-0">Recent Invoices &amp; Support</h5>
+            <a href="/account" class="small fw-semibold">Support Tickets (${d.counts.open_tickets}) &rarr;</a>
+          </div>
+          ${d.recent_invoices.length ? d.recent_invoices.map(inv => `
+            <div class="d-flex justify-content-between align-items-center py-2 border-bottom">
+              <div><span class="mono fw-semibold small">${esc(inv.invoice_number)}</span> <span class="badge bg-secondary">${esc(inv.entity_type)}</span><div class="small text-muted">${fmtINR(inv.total_amount)} &bull; ${esc(inv.payment_status)}</div></div>
+              <a href="/api/invoices/${inv.id}/pdf" class="btn btn-sm btn-outline-dark" target="_blank"><i class="fas fa-download me-1"></i>PDF</a>
+            </div>`).join('') : '<p class="text-muted small">No invoices generated yet.</p>'}
+        </div>
+      </div>
+    </div>
+  `;
+
+  new Chart(document.getElementById('spendChart'), {
+    type: 'doughnut',
+    data: {
+      labels: ['Vehicle Services & Towing', 'Spare Parts Orders'],
+      datasets: [{ data: [d.expenditure.service_total || 0, d.expenditure.parts_total || 0], backgroundColor: ['#2563EB', '#0EA5E9'] }]
+    },
+    options: { plugins: { legend: { position: 'bottom' } } }
+  });
+}
+</script>
+{% endblock %}

@@ -11,9 +11,9 @@
         <div class="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill border border-secondary border-opacity-50 small text-info mb-3">
           <i data-lucide="sparkles" style="width:14px;height:14px"></i> Intelligent Care. Effortless Mobility.
         </div>
-        <h1 class="ac-hero-title">Your Car Deserves<br>More Than a Service.</h1>
+        <h1 class="ac-hero-title">Intelligent Care for Every Drive.</h1>
         <p class="ac-hero-sub">
-          Intelligent diagnostics, trusted mechanics, genuine spare parts and reliable assistance — wherever you are.
+          From expert vehicle servicing and intelligent diagnostics to trusted spare parts and roadside assistance, everything your vehicle needs is here.
         </p>
         <div class="d-flex flex-wrap gap-3">
           <a href="/booking" class="btn btn-primary px-4"><i data-lucide="calendar-check" style="width:18px;height:18px"></i> Book a Service</a>
@@ -232,9 +232,10 @@ async function initHome() {
   const loc = getSavedLocation();
   if (loc && loc.label) document.getElementById('qbLocation').value = loc.label;
 
-  const [sRes, pRes, rRes, vRes] = await Promise.all([
-    fetchJSON('/api/services'), fetchJSON('/api/parts?per_page=4'), fetchJSON('/api/reviews'), fetchJSON('/api/vehicles'),
+  const [meRes, sRes, pRes, rRes] = await Promise.all([
+    fetchJSON('/api/me'), fetchJSON('/api/services'), fetchJSON('/api/parts?per_page=4'), fetchJSON('/api/reviews'),
   ]);
+  const vRes = (meRes && meRes.logged_in) ? await fetchJSON('/api/vehicles') : { success: false, data: [] };
 
   const svcs = sRes.data || [];
   document.getElementById('qbService').innerHTML = '<option value="">Any Service</option>' + svcs.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('');

@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Product Details – AutoCare Express{% endblock %}
+{% block content %}
+<div class="container py-4">
+  <div id="alertBox"></div>
+  <div id="prodDetailCard" class="ac-card">Loading product details...</div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const PID = {{ product_id }};
+async function loadProd() {
+  const res = await fetchJSON(`/api/parts/${PID}`);
+  if (!res.success) return showAlert(res.message || 'Product not found', 'error');
+  const p = res.data;
+  document.getElementById('prodDetailCard').innerHTML = `
+    <div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
+      <div>
+        <a href="/shop/${p.seller_id}" class="small text-decoration-none"><i class="fas fa-store me-1"></i>${esc(p.shop_name)}</a>
+        <h2 class="fw-bold mt-1 mb-1">${esc(p.name)}</h2>
+        <div class="small text-muted">Brand: <strong>${esc(p.brand || 'OEM')}</strong> • Category: ${esc(p.category_name)} • OEM #: <span class="font-monospace">${esc(p.oem_part_number || 'N/A')}</span></div>
+      </div>
+      <div class="text-end">
+        <div class="fs-3 fw-bold text-primary">${fmtINR(p.selling_price)}</div>
+        <small class="text-muted">Incl. ${p.gst_rate}% GST • ${p.stock_qty} in stock</small>
+      </div>
+    </div>
+    <p class="mb-4">${esc(p.description || '')}</p>
+    <div class="d-flex gap-2">
+      <button class="btn btn-primary" onclick="addCart()"><i class="fas fa-cart-plus me-1"></i>Add to Cart</button>
+      <a href="/shop/${p.seller_id}" class="btn btn-outline-secondary">Back to Shop</a>
+    </div>
+  `;
+}
+async function addCart() {
+  const res = await api('/api/cart', { product_id: PID, quantity: 1 }, 'POST');
+  toast(res.message || 'Added to cart', res.success ? 'success' : 'error');
+  if (res.success && typeof refreshNavCounts === 'function') refreshNavCounts();
+}
+loadProd();
+</script>
+{% endblock %}

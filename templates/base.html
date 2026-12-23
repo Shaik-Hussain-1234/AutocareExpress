@@ -18,23 +18,19 @@
 <body class="{% block body_class %}{% endblock %}">
   <header class="ac-header">
     <div class="ac-topbar">
-      <div class="d-flex align-items-center gap-3">
+      <div class="d-flex align-items-center gap-3" style="min-width:0">
         <a href="/" class="ac-brand">
-          <img src="/static/images/logo-mark.svg" alt="AutoCare Express" width="34" height="34">
-          <div>
-            AutoCare Express
-            <small>Intelligent Care. Effortless Mobility.</small>
-          </div>
+          <img src="/static/images/logo-mark.svg" alt="AutoCare Express" width="32" height="32">
+          <span>AutoCare Express</span>
         </a>
-        <button type="button" class="ac-loc-pill d-none d-md-inline-flex" onclick="openLocationModal()" title="Set Service Location">
-          <i data-lucide="map-pin" style="width:16px;height:16px"></i>
-          <span id="navLocationLabel">Select Location</span>
-        </button>
+        <nav class="ac-nav-links d-none d-lg-flex" id="mainNavLinks" aria-label="Main Navigation"></nav>
       </div>
 
-      <nav class="ac-nav-links d-none d-xl-flex" id="mainNavLinks" aria-label="Main Navigation"></nav>
-
-      <div class="ac-actions">
+      <div class="ac-actions" style="min-width:0">
+        <button type="button" class="ac-loc-pill d-none d-md-inline-flex" onclick="openLocationModal()" title="Set Service Location">
+          <i data-lucide="map-pin" style="width:15px;height:15px;flex-shrink:0"></i>
+          <span id="navLocationLabel">Select Location</span>
+        </button>
         <a href="/roadside" class="btn-sos d-none d-sm-inline-flex" title="Emergency Roadside & Towing">
           <i data-lucide="shield-alert" style="width:16px;height:16px"></i> SOS
         </a>
@@ -50,10 +46,10 @@
           <span class="ac-badge" id="notifBadge"></span>
         </button>
         <div id="navAuthBox" class="d-flex align-items-center gap-2">
-          <a href="/login" class="btn btn-sm btn-outline-light px-3">Login</a>
-          <a href="/register" class="btn btn-sm btn-primary px-3">Register</a>
+          <a href="/login" class="btn btn-sm btn-outline-light px-3">Sign In</a>
+          <a href="/register" class="btn btn-sm btn-primary px-3">Create Account</a>
         </div>
-        <button class="ac-icon-btn d-xl-none" data-bs-toggle="offcanvas" data-bs-target="#mobileNavDrawer" aria-label="Open Menu">
+        <button class="ac-icon-btn d-lg-none" data-bs-toggle="offcanvas" data-bs-target="#mobileNavDrawer" aria-label="Open Menu">
           <i data-lucide="menu" style="width:18px;height:18px"></i>
         </button>
       </div>

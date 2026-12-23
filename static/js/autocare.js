@@ -109,7 +109,14 @@ function updateLocationPill() {
   const pill = document.getElementById('navLocationLabel');
   if (!pill) return;
   const loc = getSavedLocation();
-  pill.textContent = loc && loc.label ? loc.label : 'Select Location';
+  if (!loc || !loc.label) {
+    pill.textContent = 'Select Location';
+    return;
+  }
+  const shortLabel = (loc.locality && loc.city)
+    ? `${loc.locality}, ${loc.city}`
+    : loc.label.split(',').slice(0, 2).join(',').trim();
+  pill.textContent = shortLabel || loc.label;
 }
 
 function openLocationModal() {
@@ -194,30 +201,24 @@ async function initNav() {
 
   const links = role === 'mechanic' ? [
     { href: '/', label: 'Home' },
-    { href: '/mechanic/dashboard', label: 'Mechanic Dashboard' },
-    { href: '/nearby-mechanics', label: 'Garages Map' },
-    { href: '/account', label: 'My Account' },
+    { href: '/mechanic/dashboard', label: 'Workshop' },
+    { href: '/nearby-mechanics', label: 'Garages' },
   ] : role === 'seller' ? [
     { href: '/', label: 'Home' },
-    { href: '/seller/dashboard', label: 'Seller Dashboard' },
-    { href: '/parts', label: 'Marketplace' },
-    { href: '/account', label: 'My Account' },
+    { href: '/seller/dashboard', label: 'Seller Hub' },
+    { href: '/parts', label: 'Shop' },
   ] : role === 'customer' ? [
     { href: '/', label: 'Home' },
-    { href: '/dashboard', label: 'Dashboard' },
-    { href: '/garage', label: 'My Garage' },
     { href: '/booking', label: 'Services' },
-    { href: '/diagnostics', label: 'AI Diagnostics' },
-    { href: '/parts', label: 'Spare Parts' },
-    { href: '/nearby-mechanics', label: 'Nearby Mechanics' },
-    { href: '/roadside', label: 'Roadside Assistance' },
+    { href: '/garage', label: 'My Garage' },
+    { href: '/diagnostics', label: 'Diagnostics' },
+    { href: '/parts', label: 'Shop' },
   ] : [
     { href: '/', label: 'Home' },
     { href: '/booking', label: 'Services' },
-    { href: '/diagnostics', label: 'AI Diagnostics' },
-    { href: '/parts', label: 'Spare Parts' },
-    { href: '/nearby-mechanics', label: 'Nearby Mechanics' },
-    { href: '/roadside', label: 'Roadside Assistance' },
+    { href: '/garage', label: 'My Garage' },
+    { href: '/diagnostics', label: 'Diagnostics' },
+    { href: '/parts', label: 'Shop' },
   ];
 
   if (nav) {

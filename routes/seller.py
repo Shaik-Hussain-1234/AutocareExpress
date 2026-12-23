@@ -2,7 +2,7 @@ from decimal import Decimal
 from flask import Blueprint, jsonify, request, session
 from auth_utils import role_required, sanitize, slugify
 from extensions import db
-from models import Order, OrderItem, Product, ReturnRequest, Review, SellerProfile, Shipment, ShipmentEvent
+from models import Order, OrderItem, Payment, Product, ReturnRequest, Review, SellerProfile, Shipment, ShipmentEvent
 from services.notification_service import notify_user
 
 seller_bp = Blueprint("seller", __name__)
@@ -139,3 +139,47 @@ def api_seller_reply_review(rid):
     r.seller_reply = sanitize((request.get_json() or {}).get("reply", ""))
     db.session.commit()
     return jsonify({"success": True, "message": "Reply posted"})
+
+
+@seller_bp.route("/api/seller/payments/onboarding", methods=["GET", "POST"])
+@role_required("seller")
+def api_seller_payment_onboarding():
+    sp = SellerProfile.query.filter_by(user_id=session["user_id"]).first()
+    if not sp:
+        return jsonify({"success": False, "message": "Seller profile not found"}), 404
+    if request.method == "POST":
+        data = request.get_json() or {}
+        acct = sanitize(data.get("razorpay_account_id", ""))
+        if acct:
+            sp.razorpay_account_id = acct
+            sp.kyc_status = "submitted_pending_provider"
+            sp.settlement_status = "linked_pending_kyc"
+            db.session.commit()
+            return jsonify({"success": True, "message": "Linked account reference saved (pending Razorpay Route KYC)"})
+    return jsonify({
+        "success": True,
+        "data": {
+            "razorpay_account_id": sp.razorpay_account_id,
+            "kyc_status": sp.kyc_status or "not_started",
+            "settlement_status": sp.settlement_status or "unconnected",
+        },
+    })
+
+
+@seller_bp.route("/api/seller/payments/settlements", methods=["GET"])
+@role_required("seller")
+def api_seller_settlements():
+    rows = Payment.query.filter_by(merchant_user_id=session["user_id"]).order_by(Payment.created_at.desc()).all()
+    return jsonify({
+        "success": True,
+        "data": [{
+            "payment_ref": p.payment_ref,
+            "amount": float(p.amount),
+            "paid_amount": float(p.paid_amount or 0),
+            "customer_payment_status": p.status,
+            "transfer_status": p.transfer_status,
+            "settlement_status": p.settlement_status,
+            "transfer_id": p.transfer_id,
+            "created_at": p.created_at.isoformat() if p.created_at else None,
+        } for p in rows],
+    })

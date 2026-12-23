@@ -8,28 +8,118 @@ from models import (
     Product,
     ProductCategory,
     RecentlyViewedProduct,
+    SellerProfile,
     ShoppingCart,
+    User,
     Vehicle,
     Wishlist,
 )
 from services.compatibility_engine import check_product_compatibility
+from services.geo_service import haversine_km
 
 marketplace_bp = Blueprint("marketplace", __name__)
 
 
 def _serialize_product(p: Product, vehicle: Vehicle = None) -> dict:
+    sp = SellerProfile.query.filter_by(user_id=p.seller_id).first()
     d = {
-        "id": p.id, "name": p.name, "brand": p.brand, "oem_part_number": p.oem_part_number,
+        "id": p.id, "seller_id": p.seller_id,
+        "shop_name": sp.store_name if sp else (p.seller.name if p.seller else "AutoCare Seller"),
+        "name": p.name, "brand": p.brand, "oem_part_number": p.oem_part_number,
         "sku": p.sku, "description": p.description, "selling_price": float(p.selling_price),
         "price": float(p.selling_price), "mrp": float(p.mrp or p.selling_price),
         "gst_rate": float(p.gst_rate or 18), "stock_qty": p.stock_quantity,
         "category_name": p.category.name if p.category else "Spare Part",
         "rating_avg": float(p.rating_avg or 4.5), "is_oem_verified": p.is_oem_verified,
-        "warranty_months": p.warranty_months,
+        "warranty_months": p.warranty_months, "delivery_days_est": p.delivery_days_est,
     }
     if vehicle:
         d["compatibility_status"] = check_product_compatibility(p, vehicle)
     return d
+
+
+@marketplace_bp.route("/api/shops", methods=["GET"])
+def api_list_shops():
+    q_txt = sanitize(request.args.get("q", "")).lower()
+    lat = request.args.get("lat", type=float)
+    lng = request.args.get("lng", type=float)
+    delivery = request.args.get("delivery") == "true"
+    pickup = request.args.get("pickup") == "true"
+    verified = request.args.get("verified") == "true"
+    sort_by = sanitize(request.args.get("sort", "nearest")).lower()
+
+    sellers = SellerProfile.query.all()
+    out = []
+    for sp in sellers:
+        prods = Product.query.filter_by(seller_id=sp.user_id, is_active=True).all()
+        if not prods and not sp.is_demo:
+            continue
+        if delivery and not sp.delivery_available:
+            continue
+        if pickup and not sp.pickup_available:
+            continue
+        if verified and sp.verification_status != "verified":
+            continue
+        brands = sorted({p.brand for p in prods if p.brand})[:8]
+        cats = sorted({p.category.name for p in prods if p.category})[:6]
+        if q_txt:
+            hay = f"{sp.store_name} {sp.store_address or ''} {sp.city or ''} {sp.pincode or ''} {' '.join(brands)} {' '.join(p.name for p in prods)}".lower()
+            if q_txt not in hay:
+                continue
+        dist = None
+        if lat is not None and lng is not None and sp.lat is not None and sp.lng is not None:
+            dist = haversine_km(lat, lng, sp.lat, sp.lng)
+        out.append({
+            "seller_id": sp.user_id,
+            "store_name": sp.store_name,
+            "store_description": sp.store_description,
+            "store_address": sp.store_address,
+            "city": sp.city,
+            "state": sp.state,
+            "pincode": sp.pincode,
+            "lat": sp.lat,
+            "lng": sp.lng,
+            "distance_km": dist,
+            "opening_time": sp.opening_time or "09:00 AM",
+            "closing_time": sp.closing_time or "08:30 PM",
+            "delivery_available": bool(sp.delivery_available),
+            "pickup_available": bool(sp.pickup_available),
+            "verification_status": sp.verification_status,
+            "is_demo": bool(sp.is_demo),
+            "product_count": len(prods),
+            "brands": brands,
+            "categories": cats,
+            "rating_avg": round(sum(float(p.rating_avg or 4.5) for p in prods) / len(prods), 1) if prods else 0.0,
+        })
+    if sort_by == "rating":
+        out.sort(key=lambda x: x["rating_avg"], reverse=True)
+    elif lat is not None and lng is not None:
+        out.sort(key=lambda x: x["distance_km"] if x["distance_km"] is not None else 9999)
+    return jsonify({"success": True, "data": out})
+
+
+@marketplace_bp.route("/api/shops/<int:seller_id>", methods=["GET"])
+def api_shop_detail(seller_id):
+    sp = SellerProfile.query.filter_by(user_id=seller_id).first()
+    if not sp:
+        return jsonify({"success": False, "message": "Shop not found"}), 404
+    vid = request.args.get("vehicle_id", type=int)
+    vehicle = Vehicle.query.filter_by(id=vid, user_id=session.get("user_id")).first() if vid and session.get("user_id") else None
+    prods = Product.query.filter_by(seller_id=seller_id, is_active=True).all()
+    return jsonify({
+        "success": True,
+        "data": {
+            "shop": {
+                "seller_id": sp.user_id, "store_name": sp.store_name, "store_description": sp.store_description,
+                "store_address": sp.store_address, "city": sp.city, "state": sp.state, "pincode": sp.pincode,
+                "opening_time": sp.opening_time or "09:00 AM", "closing_time": sp.closing_time or "08:30 PM",
+                "delivery_available": bool(sp.delivery_available), "pickup_available": bool(sp.pickup_available),
+                "verification_status": sp.verification_status, "is_demo": bool(sp.is_demo),
+                "business_phone": sp.business_phone,
+            },
+            "products": [_serialize_product(p, vehicle) for p in prods],
+        },
+    })
 
 
 @marketplace_bp.route("/api/parts/categories", methods=["GET"])
@@ -150,8 +240,16 @@ def _cart_summary(cart: ShoppingCart, coupon_code: str = None) -> dict:
                 discount = min(sub, cp.discount_value)
     shipping = Decimal("0.00") if sub >= Decimal("1000.00") or sub == 0 else Decimal("79.00")
     total = max(Decimal("0.00"), sub + tax + shipping - discount)
+    shop_name = None
+    shop_address = None
+    if cart.items and cart.items[0].product:
+        sp = SellerProfile.query.filter_by(user_id=cart.items[0].product.seller_id).first()
+        if sp:
+            shop_name = sp.store_name
+            shop_address = f"{sp.store_address}, {sp.city}"
     return {
         "items": items_out, "count": sum(i["quantity"] for i in items_out),
+        "shop_name": shop_name, "shop_address": shop_address,
         "subtotal": float(sub), "tax_amount": float(tax), "shipping_fee": float(shipping),
         "discount_amount": float(discount), "total_amount": float(total),
     }
@@ -175,6 +273,23 @@ def api_cart():
         return jsonify({"success": False, "message": "Quantity must be positive"}), 400
 
     ci = CartItem.query.filter_by(cart_id=cart.id, product_id=pid).first()
+    # Single-shop cart enforcement
+    existing_sellers = {item.product.seller_id for item in cart.items if item.product}
+    if existing_sellers and p.seller_id not in existing_sellers:
+        if not bool(data.get("switch_shop")):
+            cur_sp = SellerProfile.query.filter_by(user_id=next(iter(existing_sellers))).first()
+            new_sp = SellerProfile.query.filter_by(user_id=p.seller_id).first()
+            return jsonify({
+                "success": False,
+                "conflict": True,
+                "current_shop": cur_sp.store_name if cur_sp else "Another Shop",
+                "new_shop": new_sp.store_name if new_sp else "New Shop",
+                "message": "Your cart contains products from another shop. Would you like to clear your current cart and continue shopping from this store?",
+            }), 409
+        CartItem.query.filter_by(cart_id=cart.id).delete()
+        db.session.flush()
+        ci = None
+
     target_qty = qty if request.method == "PUT" else ((ci.quantity if ci else 0) + qty)
     if target_qty > p.stock_quantity:
         return jsonify({"success": False, "message": f"Only {p.stock_quantity} units available in stock"}), 400

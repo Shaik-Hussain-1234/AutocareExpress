@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+{% block title %}Shop Storefront – AutoCare Express{% endblock %}
+{% block content %}
+<div class="page-banner">
+  <div class="container">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+      <div>
+        <a href="/parts" class="btn btn-sm btn-outline-light mb-2"><i class="fas fa-arrow-left me-1"></i> Back to All Shops</a>
+        <h2 class="fw-bold mb-1" id="shName">Loading Shop...</h2>
+        <p class="mb-0 text-secondary" id="shMeta"></p>
+      </div>
+      <div class="d-flex gap-2">
+        <a href="/cart" class="btn btn-primary"><i class="fas fa-shopping-cart me-1"></i> View Cart</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="container py-4">
+  <div id="alertBox"></div>
+
+  <div class="ac-card mb-4">
+    <div class="row g-2 align-items-end">
+      <div class="col-md-5">
+        <label class="form-label small fw-semibold">Search within this shop</label>
+        <input class="form-control" id="inShopSearch" placeholder="Product name, brand, or OEM part number..." oninput="renderShopProducts()">
+      </div>
+      <div class="col-md-4">
+        <label class="form-label small fw-semibold">Vehicle Compatibility Filter</label>
+        <select class="form-select" id="inShopVehicle" onchange="loadShop()">
+          <option value="">All Vehicles</option>
+        </select>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label small fw-semibold">Category</label>
+        <select class="form-select" id="inShopCat" onchange="renderShopProducts()">
+          <option value="">All Categories</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <div class="row g-3" id="shopProductsGrid"></div>
+</div>
+
+<!-- Single-Shop Cart Conflict Modal -->
+<div class="modal fade" id="cartConflictModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title fw-bold">Replace Cart Items?</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body small" id="cartConflictBody">
+        Your cart contains products from another shop. Would you like to clear your current cart and continue shopping from this store?
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Keep Current Cart</button>
+        <button type="button" class="btn btn-primary" onclick="confirmSwitchShop()">Switch Shop</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const SELLER_ID = {{ seller_id }};
+let shopProducts = [];
+let pendingSwitchProdId = null;
+
+async function initShopPage() {
+  const me = await fetchJSON('/api/me');
+  if (me && me.logged_in) {
+    const vRes = await fetchJSON('/api/vehicles');
+    const vehicles = vRes.data || [];
+    document.getElementById('inShopVehicle').innerHTML = '<option value="">All Vehicles</option>' +
+      vehicles.map(v => `<option value="${v.id}">${esc(v.brand)} ${esc(v.model)} (${esc(v.reg_number)})</option>`).join('');
+    const vid = new URLSearchParams(location.search).get('vehicle_id') || localStorage.getItem('ac_selected_vehicle_id');
+    if (vid) document.getElementById('inShopVehicle').value = vid;
+  }
+  loadShop();
+}
+
+async function loadShop() {
+  const vid = val('inShopVehicle');
+  const res = await fetchJSON(`/api/shops/${SELLER_ID}` + (vid ? `?vehicle_id=${vid}` : ''));
+  if (!res.success) return showAlert(res.message || 'Shop not found', 'error');
+  const { shop, products } = res.data;
+  document.getElementById('shName').textContent = shop.store_name;
+  document.getElementById('shMeta').textContent = `${shop.store_address || ''}, ${shop.city || ''} • ${shop.opening_time} – ${shop.closing_time} • ${shop.is_demo ? 'Demonstration Storefront' : 'Registered Seller'}`;
+  shopProducts = products || [];
+
+  const cats = [...new Set(shopProducts.map(p => p.category_name).filter(Boolean))].sort();
+  document.getElementById('inShopCat').innerHTML = '<option value="">All Categories</option>' + cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+  renderShopProducts();
+}
+
+function renderShopProducts() {
+  const q = val('inShopSearch').toLowerCase();
+  const cat = val('inShopCat');
+  const filtered = shopProducts.filter(p => {
+    if (cat && p.category_name !== cat) return false;
+    if (q && !`${p.name} ${p.brand || ''} ${p.oem_part_number || ''}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  const grid = document.getElementById('shopProductsGrid');
+  if (!filtered.length) {
+    grid.innerHTML = '<div class="col-12"><div class="ac-card text-center py-5 text-muted">No matching products in this shop.</div></div>';
+    return;
+  }
+  grid.innerHTML = filtered.map(p => {
+    const disc = p.mrp > p.selling_price ? Math.round(((p.mrp - p.selling_price) / p.mrp) * 100) : 0;
+    const compat = p.compatibility_status;
+    const cBadge = compat === 'Verified compatible' ? '<span class="badge bg-success mb-1">Verified Compatible</span>'
+      : compat === 'Not compatible' ? '<span class="badge bg-danger mb-1">Not Compatible</span>'
+      : compat ? '<span class="badge bg-warning text-dark mb-1">Confirm Fitment</span>' : '';
+    return `<div class="col-6 col-md-4 col-xl-3">
+      <div class="ac-card ac-card-hover h-100 d-flex flex-column justify-content-between p-3">
+        <div>
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <span class="badge bg-light text-dark border small">${esc(p.category_name)}</span>
+            ${disc > 0 ? `<span class="badge bg-success">${disc}% OFF</span>` : ''}
+          </div>
+          ${cBadge}
+          <a href="/product/${p.id}" class="text-decoration-none text-reset"><h6 class="fw-bold mb-1">${esc(p.name)}</h6></a>
+          <div class="small text-muted mb-2">${esc(p.brand || 'OEM')} • ${esc(p.oem_part_number || '')}</div>
+        </div>
+        <div>
+          <div class="d-flex justify-content-between align-items-baseline mb-2">
+            <div>
+              <strong class="fs-6 text-primary">${fmtINR(p.selling_price)}</strong>
+              ${p.mrp > p.selling_price ? `<small class="text-muted text-decoration-line-through ms-1">${fmtINR(p.mrp)}</small>` : ''}
+            </div>
+            <small class="${p.stock_qty > 0 ? 'text-success' : 'text-danger'}">${p.stock_qty > 0 ? 'In Stock' : 'Out'}</small>
+          </div>
+          <div class="d-flex gap-1">
+            <button class="btn btn-sm btn-primary flex-grow-1" ${p.stock_qty <= 0 ? 'disabled' : ''} onclick="addShopCart(${p.id}, false)">Add to Cart</button>
+            <button class="btn btn-sm btn-outline-primary" ${p.stock_qty <= 0 ? 'disabled' : ''} onclick="addShopCart(${p.id}, true)">Buy</button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function addShopCart(pid, buyNow = false, switchShop = false) {
+  const res = await api('/api/cart', { product_id: pid, quantity: 1, switch_shop: switchShop }, 'POST');
+  if (res.conflict) {
+    pendingSwitchProdId = pid;
+    new bootstrap.Modal(document.getElementById('cartConflictModal')).show();
+    return;
+  }
+  toast(res.message || (res.success ? 'Added to cart' : 'Please sign in first'), res.success ? 'success' : 'error');
+  if (res.success) {
+    if (typeof refreshNavCounts === 'function') refreshNavCounts();
+    if (buyNow) location.href = '/cart';
+  }
+}
+
+async function confirmSwitchShop() {
+  bootstrap.Modal.getInstance(document.getElementById('cartConflictModal')).hide();
+  if (pendingSwitchProdId) await addShopCart(pendingSwitchProdId, false, true);
+}
+
+initShopPage();
+</script>
+{% endblock %}

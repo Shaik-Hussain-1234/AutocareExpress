@@ -29,6 +29,21 @@ def forgot_page():
     return render_template("forgot.html")
 
 
+@pages_bp.route("/reset-password")
+def reset_password_page():
+    return render_template("reset_password.html")
+
+
+@pages_bp.route("/shop/<int:seller_id>")
+def shop_storefront_page(seller_id):
+    return render_template("shop_storefront.html", seller_id=seller_id)
+
+
+@pages_bp.route("/product/<int:pid>")
+def product_detail_page(pid):
+    return render_template("product_detail.html", product_id=pid)
+
+
 @pages_bp.route("/dashboard")
 @login_required
 def dashboard_redirect():

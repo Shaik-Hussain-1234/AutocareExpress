@@ -41,9 +41,9 @@
 
             <div class="col-12 mt-3"><h6 class="fw-bold text-primary border-bottom pb-1">Vehicle Specifications</h6></div>
             <div class="col-md-4"><label class="form-label">Registration Number *</label><input class="form-control text-uppercase" id="vRegNumber" placeholder="TS09EX4512" required></div>
-            <div class="col-md-4"><label class="form-label">Manufacturer / Brand *</label><input class="form-control" id="vBrand" placeholder="Hyundai, Maruti, Tata..." required></div>
-            <div class="col-md-4"><label class="form-label">Model *</label><input class="form-control" id="vModel" placeholder="i20, Swift, Nexon..." required></div>
-            <div class="col-md-3"><label class="form-label">Variant</label><input class="form-control" id="vVariant" placeholder="Asta, ZXi, XZ+"></div>
+            <div class="col-md-4"><label class="form-label">Manufacturer / Brand *</label><select class="form-select" id="vBrandSelect" onchange="onBrandChange()"><option value="">Select Manufacturer</option></select><input class="form-control mt-1" id="vBrand" placeholder="Or enter manually" required style="display:none"></div>
+            <div class="col-md-4"><label class="form-label">Model *</label><select class="form-select" id="vModelSelect" onchange="onModelChange()"><option value="">Select Model</option></select><input class="form-control mt-1" id="vModel" placeholder="Or enter manually" required style="display:none"></div>
+            <div class="col-md-3"><label class="form-label">Variant</label><select class="form-select" id="vVariantSelect" onchange="onVariantChange()"><option value="">Select Variant</option></select><input class="form-control mt-1" id="vVariant" placeholder="Variant" style="display:none"></div>
             <div class="col-md-3"><label class="form-label">Mfg Year *</label><input type="number" class="form-control" id="vMfgYear" min="1985" max="2030" value="2022" required></div>
             <div class="col-md-3"><label class="form-label">Reg Year</label><input type="number" class="form-control" id="vRegYear" min="1985" max="2030" value="2022"></div>
             <div class="col-md-3"><label class="form-label">Colour</label><input class="form-control" id="vColor" placeholder="Silver"></div>
@@ -114,11 +114,19 @@
 <script>
 let vehiclesCache = [];
 let garagesCache = [];
+let specsCache = [];
 
 async function initGarage() {
-  const [vRes, gRes, meRes] = await Promise.all([fetchJSON('/api/vehicles'), fetchJSON('/api/garages'), fetchJSON('/api/me')]);
+  const [vRes, gRes, meRes, spRes] = await Promise.all([
+    fetchJSON('/api/vehicles'), fetchJSON('/api/garages'), fetchJSON('/api/me'), fetchJSON('/api/vehicle-specs'),
+  ]);
   vehiclesCache = vRes.data || [];
   garagesCache = gRes.data || [];
+  specsCache = spRes.data || [];
+  const brands = [...new Set(specsCache.map(s => s.brand))].sort();
+  document.getElementById('vBrandSelect').innerHTML = '<option value="">Select Manufacturer</option>' +
+    brands.map(b => `<option value="${esc(b)}">${esc(b)}</option>`).join('') +
+    '<option value="__OTHER__">Other (Enter Manually)</option>';
   const gSel = document.getElementById('vPrefGarage');
   gSel.innerHTML = '<option value="">-- Any Verified Garage --</option>' + garagesCache.map(g => `<option value="${g.id}">${esc(g.name)} (${esc(g.city)})</option>`).join('');
   if (meRes.logged_in && meRes.user) {
@@ -188,9 +196,59 @@ function renderVehicles() {
   `).join('');
 }
 
+function onBrandChange() {
+  const b = val('vBrandSelect');
+  const bInp = document.getElementById('vBrand');
+  const mSel = document.getElementById('vModelSelect');
+  const mInp = document.getElementById('vModel');
+  const vSel = document.getElementById('vVariantSelect');
+  const vInp = document.getElementById('vVariant');
+  if (b === '__OTHER__') {
+    bInp.style.display = 'block'; bInp.value = '';
+    mSel.style.display = 'none'; mInp.style.display = 'block'; mInp.value = '';
+    vSel.style.display = 'none'; vInp.style.display = 'block'; vInp.value = '';
+    return;
+  }
+  bInp.style.display = 'none'; bInp.value = b;
+  mSel.style.display = 'block'; mInp.style.display = 'none';
+  const models = [...new Set(specsCache.filter(s => s.brand === b).map(s => s.model))].sort();
+  mSel.innerHTML = '<option value="">Select Model</option>' + models.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('') + '<option value="__OTHER__">Other</option>';
+}
+
+function onModelChange() {
+  const b = val('vBrandSelect');
+  const m = val('vModelSelect');
+  const mInp = document.getElementById('vModel');
+  const vSel = document.getElementById('vVariantSelect');
+  const vInp = document.getElementById('vVariant');
+  if (m === '__OTHER__') {
+    mInp.style.display = 'block'; mInp.value = '';
+    vSel.style.display = 'none'; vInp.style.display = 'block'; vInp.value = '';
+    return;
+  }
+  mInp.style.display = 'none'; mInp.value = m;
+  vSel.style.display = 'block'; vInp.style.display = 'none';
+  const vars = specsCache.filter(s => s.brand === b && s.model === m);
+  vSel.innerHTML = '<option value="">Select Variant</option>' + vars.map(v => `<option value="${esc(v.variant)}" data-fuel="${esc(v.fuel_type)}" data-trans="${esc(v.transmission_type)}" data-cc="${v.engine_cc || ''}">${esc(v.variant)} (${esc(v.fuel_type.toUpperCase())})</option>`).join('');
+}
+
+function onVariantChange() {
+  const sel = document.getElementById('vVariantSelect');
+  const opt = sel.options[sel.selectedIndex];
+  document.getElementById('vVariant').value = val('vVariantSelect');
+  if (opt && opt.dataset.fuel) document.getElementById('vFuel').value = opt.dataset.fuel;
+  if (opt && opt.dataset.trans) document.getElementById('vTrans').value = opt.dataset.trans;
+  if (opt && opt.dataset.cc) document.getElementById('vEngineCc').value = opt.dataset.cc;
+}
+
 function openAddVehicleModal() {
   document.getElementById('vehicleForm').reset();
   document.getElementById('vEditId').value = '';
+  document.getElementById('vBrand').style.display = 'none';
+  document.getElementById('vModel').style.display = 'none';
+  document.getElementById('vVariant').style.display = 'none';
+  document.getElementById('vModelSelect').style.display = 'block';
+  document.getElementById('vVariantSelect').style.display = 'block';
   document.getElementById('vehicleModalTitle').textContent = 'Register New Vehicle';
   new bootstrap.Modal(document.getElementById('vehicleModal')).show();
 }

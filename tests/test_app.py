@@ -64,16 +64,10 @@ def _register_and_login(client, name, email, phone, password, role="customer", e
     res = client.post("/api/register", json=payload)
     assert res.status_code in (200, 201), res.get_json()
     data = res.get_json()
-    otp = data.get("dev_otp")
-    if otp:
-        v = client.post("/api/verify-otp", json={"email": email, "otp": otp})
-        assert v.status_code == 200
-    else:
-        with client.application.app_context():
-            u = User.query.filter_by(email=email).first()
-            u.is_verified = True
-            u.is_active = True
-            db.session.commit()
+    assert data["success"] is True
+    assert "dev_otp" not in data
+    # Verify direct login also works without OTP
+    client.post("/api/logout")
     login_res = client.post("/api/login", json={"email": email, "password": password})
     assert login_res.status_code == 200, login_res.get_json()
     return login_res.get_json()
@@ -300,6 +294,41 @@ def test_strong_password_and_location_and_catalog_scale(client, app):
     assert near.status_code == 200
     assert len(near.get_json()["data"]) >= 1
 
-    # Demo catalog has 60+ products
+    # Demo catalog has 120+ products, 8+ shops, 120+ vehicle specs across 30+ makes
     with app.app_context():
-        assert Product.query.count() >= 60
+        from models import SellerProfile, VehicleSpecification, Payment
+        assert Product.query.count() >= 120
+        assert SellerProfile.query.count() >= 8
+        assert VehicleSpecification.query.count() >= 120
+
+    # Shop-First API & Single-Shop Cart Conflict
+    shops = client.get("/api/shops").get_json()["data"]
+    assert len(shops) >= 8
+    s1_prods = client.get(f"/api/shops/{shops[0]['seller_id']}").get_json()["data"]["products"]
+    s2_prods = client.get(f"/api/shops/{shops[1]['seller_id']}").get_json()["data"]["products"]
+    assert len(s1_prods) > 0 and len(s2_prods) > 0
+
+    _register_and_login(client, "ShopUser", "shopuser@test.com", "9876500077", "Pass@1234", "customer")
+    assert client.post("/api/cart", json={"product_id": s1_prods[0]["id"], "quantity": 1}).status_code == 200
+    conflict = client.post("/api/cart", json={"product_id": s2_prods[0]["id"], "quantity": 1})
+    assert conflict.status_code == 409
+    assert conflict.get_json()["conflict"] is True
+
+    # EV compatibility check: EV must not get engine oil recommended as compatible
+    ev_res = client.post("/api/vehicles", json={
+        "reg_number": "TS09EV0001", "brand": "Tata Motors", "model": "Nexon EV",
+        "mfg_year": 2024, "fuel_type": "electric", "transmission_type": "single-speed ev"
+    })
+    assert ev_res.status_code == 201
+    ev_id = ev_res.get_json()["data"]["id"]
+    oil_parts = client.get(f"/api/parts?search=Engine%20Oil&vehicle_id={ev_id}").get_json()["data"]
+    assert all(p.get("compatibility_status") == "Not compatible" for p in oil_parts)
+
+    # Forgot password reset link flow (no OTP)
+    fp = client.post("/api/forgot-password", json={"email": "shopuser@test.com"}).get_json()
+    assert fp["success"] is True
+    tok = fp.get("dev_reset_token")
+    assert tok
+    rp = client.post("/api/reset-password", json={"token": tok, "new_password": "NewPass@1234", "confirm_password": "NewPass@1234"})
+    assert rp.status_code == 200
+    assert client.post("/api/login", json={"email": "shopuser@test.com", "password": "NewPass@1234"}).status_code == 200

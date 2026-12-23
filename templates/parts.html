@@ -1,149 +1,162 @@
 {% extends "base.html" %}
-{% block title %}Spare Parts Marketplace - AutoCare Express{% endblock %}
+{% block title %}Spare Parts Shops & Marketplace – AutoCare Express{% endblock %}
 {% block content %}
 <div class="page-banner">
   <div class="container d-flex flex-wrap justify-content-between align-items-center gap-3">
     <div>
-      <h2 class="fw-bold mb-1"><i class="fas fa-cogs me-2 text-info"></i>AutoCare Spare Parts Marketplace</h2>
-      <p class="mb-0 text-white-50">Verified vehicle-compatible spare parts with transparent GST pricing & real-time shipment tracking</p>
+      <h2 class="fw-bold mb-1">Shop-First Spare Parts Marketplace</h2>
+      <p class="mb-0 text-secondary" id="shopLocBanner">Discover nearby spare parts shops, check vehicle compatibility, and order directly.</p>
     </div>
-    <div class="d-flex gap-2">
-      <a href="/cart" class="btn btn-primary rounded-pill px-4"><i class="fas fa-shopping-cart me-1"></i> View Cart</a>
-      <a href="/orders" class="btn btn-outline-light rounded-pill px-4"><i class="fas fa-box me-1"></i> My Orders</a>
+    <div class="d-flex gap-2 flex-wrap">
+      <button class="btn btn-outline-light" onclick="openLocationModal()"><i class="fas fa-location-crosshairs me-1"></i> Change Location</button>
+      <a href="/cart" class="btn btn-primary"><i class="fas fa-shopping-cart me-1"></i> Cart</a>
     </div>
   </div>
 </div>
 
 <div class="container py-4">
-  <div id="alertBox"></div>
-
   <div class="ac-card mb-4">
     <div class="row g-2 align-items-end">
+      <div class="col-md-4">
+        <label class="form-label small fw-semibold">Search Shop, Product, Brand, Area or OEM #</label>
+        <input class="form-control" id="shopSearch" placeholder="e.g. Castrol, MRF, Mumbai, Bosch..." oninput="debounceShopSearch()">
+      </div>
       <div class="col-md-3">
-        <label class="form-label small fw-semibold">Compatibility Vehicle Filter</label>
-        <select class="form-select" id="pVehicleId" onchange="loadParts(1)">
+        <label class="form-label small fw-semibold">Selected Vehicle (Compatibility)</label>
+        <select class="form-select" id="shopVehicleId" onchange="saveSelectedVehicle()">
           <option value="">All Vehicles</option>
         </select>
       </div>
-      <div class="col-md-3">
-        <label class="form-label small fw-semibold">Search Name / OEM Part #</label>
-        <input class="form-control" id="pSearch" placeholder="Filter, Brake Pad, Bosch..." oninput="debounceSearch()">
-      </div>
       <div class="col-md-2">
-        <label class="form-label small fw-semibold">Category</label>
-        <select class="form-select" id="pCat" onchange="loadParts(1)">
-          <option value="">All Categories</option>
+        <label class="form-label small fw-semibold">Sort Shops</label>
+        <select class="form-select" id="shopSort" onchange="loadShops()">
+          <option value="nearest">Nearest First</option>
+          <option value="rating">Highest Rated</option>
         </select>
       </div>
-      <div class="col-md-2">
-        <label class="form-label small fw-semibold">Sort By</label>
-        <select class="form-select" id="pSort" onchange="loadParts(1)">
-          <option value="featured">Featured</option>
-          <option value="price_asc">Price: Low to High</option>
-          <option value="price_desc">Price: High to Low</option>
-          <option value="rating">Top Rated</option>
-        </select>
-      </div>
-      <div class="col-md-2">
-        <div class="form-check pb-2">
-          <input class="form-check-input" type="checkbox" id="pInStock" onchange="loadParts(1)">
-          <label class="form-check-label small" for="pInStock">In Stock Only</label>
-        </div>
+      <div class="col-md-3 d-flex flex-wrap gap-3 pb-2">
+        <div class="form-check"><input class="form-check-input" type="checkbox" id="fDelivery" onchange="loadShops()"><label class="form-check-label small" for="fDelivery">Delivery</label></div>
+        <div class="form-check"><input class="form-check-input" type="checkbox" id="fPickup" onchange="loadShops()"><label class="form-check-label small" for="fPickup">Pickup</label></div>
+        <div class="form-check"><input class="form-check-input" type="checkbox" id="fVerified" onchange="loadShops()"><label class="form-check-label small" for="fVerified">Verified</label></div>
       </div>
     </div>
   </div>
 
-  <div class="row g-4" id="partsGrid">
-    <div class="col-12 text-center py-5 text-muted"><i class="fas fa-spinner fa-spin me-2"></i>Loading spare parts...</div>
+  <!-- Mobile List/Map Toggle -->
+  <ul class="nav nav-pills mb-3 d-lg-none" role="tablist">
+    <li class="nav-item"><button class="nav-link active" onclick="switchShopView('list', this)">Shops List</button></li>
+    <li class="nav-item"><button class="nav-link" onclick="switchShopView('map', this)">Map View</button></li>
+  </ul>
+
+  <div class="row g-4">
+    <div class="col-lg-8" id="shopListCol">
+      <div class="row g-3" id="shopsGrid">
+        <div class="col-12"><div class="ac-card text-center py-5 text-muted"><i class="fas fa-spinner fa-spin me-2"></i>Loading spare parts shops...</div></div>
+      </div>
+    </div>
+    <div class="col-lg-4 d-none d-lg-block" id="shopMapCol">
+      <div id="shopsMap" class="rounded-4 border shadow-sm sticky-top" style="height:540px;top:84px;z-index:1"></div>
+    </div>
   </div>
-  <nav class="mt-4 d-flex justify-content-center" id="partsPagination"></nav>
 </div>
 {% endblock %}
 
 {% block scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-let currentPage = 1, searchTimer = null;
-function debounceSearch() { clearTimeout(searchTimer); searchTimer = setTimeout(() => loadParts(1), 350); }
+let sMap = L.map('shopsMap').setView([20.5937, 78.9629], 5);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap' }).addTo(sMap);
+let sLayer = L.layerGroup().addTo(sMap);
+let sTimer = null;
 
-async function initParts() {
-  const [cRes, vRes] = await Promise.all([fetchJSON('/api/parts/categories'), fetchJSON('/api/vehicles')]);
-  const cats = cRes.data || [];
-  document.getElementById('pCat').innerHTML = '<option value="">All Categories</option>' +
-    cats.map(c => `<option value="${esc(c.slug || c.name)}">${esc(c.name)}</option>`).join('');
-  const vehicles = vRes.data || [];
-  document.getElementById('pVehicleId').innerHTML = '<option value="">All Vehicles</option>' +
-    vehicles.map(v => `<option value="${v.id}">${esc(v.brand)} ${esc(v.model)} (${esc(v.reg_number)})</option>`).join('');
+function debounceShopSearch() { clearTimeout(sTimer); sTimer = setTimeout(loadShops, 300); }
 
-  const qs = new URLSearchParams(location.search);
-  if (qs.get('vehicle_id')) document.getElementById('pVehicleId').value = qs.get('vehicle_id');
-  if (qs.get('q')) document.getElementById('pSearch').value = qs.get('q');
-  loadParts(1);
+function switchShopView(mode, btn) {
+  document.querySelectorAll('.nav-pills .nav-link').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('shopListCol').classList.toggle('d-none', mode !== 'list');
+  document.getElementById('shopMapCol').classList.toggle('d-none', mode !== 'map');
+  if (mode === 'map') setTimeout(() => sMap.invalidateSize(), 150);
 }
 
-async function loadParts(page = 1) {
-  currentPage = page;
-  const params = new URLSearchParams({
-    page, per_page: 9,
-    search: val('pSearch'),
-    category: val('pCat'),
-    sort: val('pSort'),
-  });
-  if (val('pVehicleId')) params.set('vehicle_id', val('pVehicleId'));
-  if (document.getElementById('pInStock').checked) params.set('in_stock', 'true');
+function saveSelectedVehicle() {
+  localStorage.setItem('ac_selected_vehicle_id', val('shopVehicleId'));
+}
 
-  const res = await fetchJSON('/api/parts?' + params.toString());
+async function initShopsPage() {
+  const me = await fetchJSON('/api/me');
+  if (me && me.logged_in) {
+    const vRes = await fetchJSON('/api/vehicles');
+    const vehicles = vRes.data || [];
+    document.getElementById('shopVehicleId').innerHTML = '<option value="">All Vehicles</option>' +
+      vehicles.map(v => `<option value="${v.id}">${esc(v.brand)} ${esc(v.model)} (${esc(v.reg_number)})</option>`).join('');
+    const savedVid = new URLSearchParams(location.search).get('vehicle_id') || localStorage.getItem('ac_selected_vehicle_id');
+    if (savedVid) document.getElementById('shopVehicleId').value = savedVid;
+  }
+  const q = new URLSearchParams(location.search).get('q');
+  if (q) document.getElementById('shopSearch').value = q;
+  loadShops();
+}
+
+async function loadShops() {
+  const loc = getSavedLocation();
+  if (loc && loc.label) document.getElementById('shopLocBanner').textContent = `Showing spare parts shops near ${loc.label}`;
+  const params = new URLSearchParams({ sort: val('shopSort') });
+  if (val('shopSearch')) params.set('q', val('shopSearch'));
+  if (document.getElementById('fDelivery').checked) params.set('delivery', 'true');
+  if (document.getElementById('fPickup').checked) params.set('pickup', 'true');
+  if (document.getElementById('fVerified').checked) params.set('verified', 'true');
+  if (loc && loc.lat && loc.lng) {
+    params.set('lat', loc.lat); params.set('lng', loc.lng);
+    sMap.setView([loc.lat, loc.lng], 11);
+  }
+
+  const res = await fetchJSON('/api/shops?' + params.toString());
   const list = res.data || [];
-  const grid = document.getElementById('partsGrid');
+  sLayer.clearLayers();
+  const grid = document.getElementById('shopsGrid');
   if (!list.length) {
-    grid.innerHTML = '<div class="col-12"><div class="ac-card text-center py-5 text-muted">No spare parts matched your search filters.</div></div>';
+    grid.innerHTML = '<div class="col-12"><div class="ac-card text-center py-5 text-muted">No spare parts shops matched your filters.</div></div>';
     return;
   }
-  grid.innerHTML = list.map(p => {
-    const compat = p.compatibility_status;
-    const compatBadge = compat === 'Verified compatible' ? '<span class="badge bg-success mb-1">Verified Compatible</span>'
-      : compat === 'Not compatible' ? '<span class="badge bg-danger mb-1">Not Compatible</span>'
-      : compat ? `<span class="badge bg-warning text-dark mb-1">${esc(compat)}</span>` : '';
-    return `<div class="col-md-6 col-lg-4">
-      <div class="ac-card h-100 d-flex flex-column justify-content-between">
+
+  const vid = val('shopVehicleId');
+  grid.innerHTML = list.map(s => {
+    if (s.lat && s.lng) L.marker([s.lat, s.lng]).bindPopup(`<strong>${esc(s.store_name)}</strong><br>${esc(s.city)}`).addTo(sLayer);
+    const shopUrl = `/shop/${s.seller_id}` + (vid ? `?vehicle_id=${vid}` : '');
+    return `<div class="col-md-6">
+      <div class="ac-card ac-card-hover h-100 d-flex flex-column justify-content-between">
         <div>
           <div class="d-flex justify-content-between align-items-start mb-2">
-            <span class="badge bg-secondary text-uppercase">${esc(p.category_name || p.category || 'Part')}</span>
-            <span class="small text-warning fw-semibold"><i class="fas fa-star"></i> ${Number(p.rating_avg || 0).toFixed(1)}</span>
-          </div>
-          ${compatBadge}
-          <h5 class="fw-bold mb-1">${esc(p.name)}</h5>
-          <div class="small text-muted mb-2">${esc(p.brand || 'OEM')} • Part #: <span class="font-monospace">${esc(p.oem_part_number || 'N/A')}</span></div>
-          <p class="small text-muted mb-2">${esc((p.description || '').slice(0, 95))}</p>
-        </div>
-        <div>
-          <div class="d-flex justify-content-between align-items-baseline mb-2">
             <div>
-              <span class="fs-5 fw-bold text-primary">${fmtINR(p.selling_price || p.price)}</span>
-              ${p.mrp && p.mrp > (p.selling_price || p.price) ? `<small class="text-muted text-decoration-line-through ms-1">${fmtINR(p.mrp)}</small>` : ''}
+              ${s.is_demo ? '<span class="badge bg-secondary mb-1">Demo Storefront</span>' : '<span class="badge bg-primary mb-1">Registered Seller</span>'}
+              <h5 class="fw-bold mb-0">${esc(s.store_name)}</h5>
+              <small class="text-muted">${esc(s.store_address || '')}, ${esc(s.city || '')}</small>
             </div>
-            <span class="small ${p.stock_qty > 0 ? 'text-success' : 'text-danger'}">${p.stock_qty > 0 ? `${p.stock_qty} in stock` : 'Out of stock'}</span>
+            <span class="badge bg-success">${Number(s.rating_avg || 4.5).toFixed(1)} ★</span>
           </div>
-          <div class="d-flex gap-2">
-            <button class="btn btn-sm btn-primary rounded-pill flex-grow-1" ${p.stock_qty <= 0 ? 'disabled' : ''} onclick="addToCart(${p.id})"><i class="fas fa-cart-plus me-1"></i> Add to Cart</button>
-            <button class="btn btn-sm btn-outline-danger rounded-pill" onclick="addToWishlist(${p.id})" title="Wishlist"><i class="fas fa-heart"></i></button>
+          <div class="small text-muted my-2">
+            ${s.distance_km !== null && s.distance_km !== undefined ? `<strong class="text-primary">${s.distance_km} km</strong> • ` : ''}
+            ${esc(s.opening_time)} – ${esc(s.closing_time)} • ${s.product_count} products
           </div>
+          <div class="d-flex flex-wrap gap-1 mb-3">
+            ${(s.brands || []).slice(0, 4).map(b => `<span class="badge bg-light text-dark border">${esc(b)}</span>`).join('')}
+          </div>
+          <div class="small text-muted mb-3">
+            ${s.delivery_available ? '<span class="text-success me-2"><i class="fas fa-truck"></i> Delivery</span>' : ''}
+            ${s.pickup_available ? '<span class="text-primary"><i class="fas fa-store"></i> Store Pickup</span>' : ''}
+          </div>
+        </div>
+        <div class="d-flex gap-2 pt-2 border-top">
+          <a href="${shopUrl}" class="btn btn-sm btn-primary flex-grow-1">View Shop &amp; Products</a>
+          ${s.lat && s.lng ? `<a href="https://www.openstreetmap.org/directions?to=${s.lat},${s.lng}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary">Directions</a>` : ''}
         </div>
       </div>
     </div>`;
   }).join('');
 }
 
-async function addToCart(pid) {
-  const res = await api('/api/cart', { product_id: pid, quantity: 1 }, 'POST');
-  toast(res.message || (res.success ? 'Added to cart!' : 'Login required'), res.success ? 'success' : 'error');
-  if (typeof refreshNavCounts === 'function') refreshNavCounts();
-}
-
-async function addToWishlist(pid) {
-  const res = await api('/api/wishlist', { product_id: pid }, 'POST');
-  toast(res.message || 'Wishlist updated', res.success ? 'success' : 'error');
-}
-
-initParts();
+window.addEventListener('ac:location-changed', loadShops);
+initShopsPage();
 </script>
 {% endblock %}

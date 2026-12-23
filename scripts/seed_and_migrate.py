@@ -35,6 +35,54 @@ from models import (
 )
 
 
+def ensure_schema_columns():
+    """Safely add new columns to existing SQLite/PostgreSQL tables without losing existing records."""
+    from sqlalchemy import inspect, text
+    inspector = inspect(db.engine)
+    additions = {
+        "mechanic_profiles": [
+            ("razorpay_account_id", "VARCHAR(80)"),
+            ("kyc_status", "VARCHAR(30) DEFAULT 'not_started'"),
+            ("settlement_status", "VARCHAR(30) DEFAULT 'unconnected'"),
+        ],
+        "seller_profiles": [
+            ("lat", "FLOAT"),
+            ("lng", "FLOAT"),
+            ("opening_time", "VARCHAR(20) DEFAULT '09:00 AM'"),
+            ("closing_time", "VARCHAR(20) DEFAULT '08:30 PM'"),
+            ("delivery_available", "BOOLEAN DEFAULT 1"),
+            ("pickup_available", "BOOLEAN DEFAULT 1"),
+            ("cover_image", "VARCHAR(255)"),
+            ("logo_image", "VARCHAR(255)"),
+            ("product_categories_json", "TEXT DEFAULT '[]'"),
+            ("razorpay_account_id", "VARCHAR(80)"),
+            ("kyc_status", "VARCHAR(30) DEFAULT 'not_started'"),
+            ("settlement_status", "VARCHAR(30) DEFAULT 'unconnected'"),
+            ("is_demo", "BOOLEAN DEFAULT 0"),
+        ],
+        "vehicle_specifications": [
+            ("battery_kwh", "FLOAT"),
+            ("year_from", "INTEGER DEFAULT 2015"),
+            ("year_to", "INTEGER DEFAULT 2026"),
+            ("is_ev", "BOOLEAN DEFAULT 0"),
+        ],
+        "payments": [
+            ("merchant_user_id", "INTEGER"),
+            ("transfer_id", "VARCHAR(80)"),
+            ("transfer_status", "VARCHAR(40) DEFAULT 'not_initiated'"),
+            ("settlement_status", "VARCHAR(40) DEFAULT 'pending'"),
+        ],
+    }
+    for table, cols in additions.items():
+        if not inspector.has_table(table):
+            continue
+        existing = {c["name"] for c in inspector.get_columns(table)}
+        for col_name, col_type in cols:
+            if col_name not in existing:
+                db.session.execute(text(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_type}"))
+    db.session.commit()
+
+
 def seed_reference_catalogs():
     """Seed non-demo reference catalogs required for the application to function."""
     services = [
@@ -114,28 +162,163 @@ def seed_reference_catalogs():
         ("Interior Accessories", "interior-accessories", 18, "fa-couch"),
         ("Exterior Accessories", "exterior-accessories", 18, "fa-shield-alt"),
         ("Car Cleaning Products", "car-cleaning-products", 18, "fa-spray-can"),
+        ("EV Accessories", "ev-accessories", 18, "fa-charging-station"),
     ]
     for name, slug, gst, icon in categories:
         if not ProductCategory.query.filter_by(slug=slug).first():
             db.session.add(ProductCategory(name=name, slug=slug, default_gst_rate=Decimal(str(gst)), icon=icon))
 
     specs = [
-        ("Maruti Suzuki", "Swift", "VXI", "petrol", "manual", 1197, 10000, 365),
-        ("Maruti Suzuki", "Swift", "ZXI+ AMT", "petrol", "automatic", 1197, 10000, 365),
-        ("Maruti Suzuki", "Baleno", "Zeta", "petrol", "manual", 1197, 10000, 365),
-        ("Hyundai", "i20", "Sportz", "petrol", "manual", 1197, 10000, 365),
-        ("Hyundai", "Creta", "SX Diesel", "diesel", "automatic", 1493, 10000, 365),
-        ("Tata", "Nexon", "XZ+ Petrol", "petrol", "manual", 1199, 10000, 365),
-        ("Tata", "Nexon", "XZ+ Diesel", "diesel", "manual", 1497, 10000, 365),
-        ("Honda", "City", "VX CVT", "petrol", "automatic", 1498, 10000, 365),
-        ("Mahindra", "XUV700", "AX7 Diesel", "diesel", "automatic", 2184, 10000, 365),
-        ("Toyota", "Innova Crysta", "2.4 GX", "diesel", "manual", 2393, 10000, 365),
+        # Maruti Suzuki (16 models)
+        ("Maruti Suzuki", "Alto", "Std / LXi", "petrol", "manual", 796, None, 2010, 2023, False),
+        ("Maruti Suzuki", "Alto K10", "VXi+", "petrol", "amt", 998, None, 2014, 2026, False),
+        ("Maruti Suzuki", "Swift", "VXi", "petrol", "manual", 1197, None, 2015, 2026, False),
+        ("Maruti Suzuki", "Swift", "ZXi+ AMT", "petrol", "amt", 1197, None, 2018, 2026, False),
+        ("Maruti Suzuki", "Dzire", "ZXi", "petrol", "manual", 1197, None, 2017, 2026, False),
+        ("Maruti Suzuki", "Baleno", "Zeta", "petrol", "manual", 1197, None, 2015, 2026, False),
+        ("Maruti Suzuki", "WagonR", "VXi CNG", "cng", "manual", 998, None, 2018, 2026, False),
+        ("Maruti Suzuki", "Brezza", "ZXi+ AT", "petrol", "automatic", 1462, None, 2016, 2026, False),
+        ("Maruti Suzuki", "Fronx", "Alpha Turbo", "petrol", "automatic", 998, None, 2023, 2026, False),
+        ("Maruti Suzuki", "Grand Vitara", "Alpha+ Hybrid", "hybrid", "e-cvt", 1490, None, 2022, 2026, False),
+        ("Maruti Suzuki", "Ertiga", "ZXi CNG", "cng", "manual", 1462, None, 2018, 2026, False),
+        ("Maruti Suzuki", "XL6", "Alpha AT", "petrol", "automatic", 1462, None, 2019, 2026, False),
+        ("Maruti Suzuki", "Jimny", "Alpha 4WD", "petrol", "automatic", 1462, None, 2023, 2026, False),
+        ("Maruti Suzuki", "Celerio", "ZXi+", "petrol", "amt", 998, None, 2015, 2026, False),
+        ("Maruti Suzuki", "Ignis", "Alpha", "petrol", "manual", 1197, None, 2017, 2026, False),
+        ("Maruti Suzuki", "S-Presso", "VXi+", "petrol", "amt", 998, None, 2019, 2026, False),
+        ("Maruti Suzuki", "Ciaz", "Alpha", "petrol", "automatic", 1462, None, 2014, 2025, False),
+        # Hyundai (12 models)
+        ("Hyundai", "i10", "Magna", "petrol", "manual", 1197, None, 2008, 2017, False),
+        ("Hyundai", "Grand i10 Nios", "Sportz", "petrol", "amt", 1197, None, 2019, 2026, False),
+        ("Hyundai", "i20", "Sportz", "petrol", "manual", 1197, None, 2015, 2026, False),
+        ("Hyundai", "i20", "Asta (O) DCT", "petrol", "dct", 998, None, 2020, 2026, False),
+        ("Hyundai", "Verna", "SX(O) Turbo", "petrol", "dct", 1482, None, 2017, 2026, False),
+        ("Hyundai", "Creta", "SX Diesel", "diesel", "automatic", 1493, None, 2015, 2026, False),
+        ("Hyundai", "Creta", "SX(O) Petrol", "petrol", "cvt", 1497, None, 2020, 2026, False),
+        ("Hyundai", "Venue", "SX(O) DCT", "petrol", "dct", 998, None, 2019, 2026, False),
+        ("Hyundai", "Exter", "SX(O) Connect", "petrol", "amt", 1197, None, 2023, 2026, False),
+        ("Hyundai", "Alcazar", "Signature Diesel", "diesel", "automatic", 1493, None, 2021, 2026, False),
+        ("Hyundai", "Tucson", "Signature 4WD", "diesel", "automatic", 1997, None, 2016, 2026, False),
+        ("Hyundai", "Ioniq 5", "RWD Long Range", "electric", "single-speed ev", None, 72.6, 2023, 2026, True),
+        ("Hyundai", "Creta Electric", "Excellence LR", "electric", "single-speed ev", None, 51.4, 2025, 2026, True),
+        ("Hyundai", "Kona Electric", "Premium", "electric", "single-speed ev", None, 39.2, 2019, 2024, True),
+        # Tata Motors (14 models)
+        ("Tata Motors", "Tiago", "XZ+", "petrol", "amt", 1199, None, 2016, 2026, False),
+        ("Tata Motors", "Tigor", "XZ+ CNG", "cng", "manual", 1199, None, 2017, 2026, False),
+        ("Tata Motors", "Altroz", "XZ+ Diesel", "diesel", "manual", 1497, None, 2020, 2026, False),
+        ("Tata Motors", "Punch", "Creative+", "petrol", "amt", 1199, None, 2021, 2026, False),
+        ("Tata Motors", "Nexon", "XZ+ Petrol", "petrol", "dct", 1199, None, 2017, 2026, False),
+        ("Tata Motors", "Nexon", "XZ+ Diesel", "diesel", "manual", 1497, None, 2017, 2026, False),
+        ("Tata Motors", "Harrier", "Fearless+ Dark", "diesel", "automatic", 1956, None, 2019, 2026, False),
+        ("Tata Motors", "Safari", "Accomplished+", "diesel", "automatic", 1956, None, 2021, 2026, False),
+        ("Tata Motors", "Curvv", "Accomplished+ S", "petrol", "dct", 1199, None, 2024, 2026, False),
+        ("Tata Motors", "Tiago EV", "XZ+ Tech Lux", "electric", "single-speed ev", None, 24.0, 2022, 2026, True),
+        ("Tata Motors", "Tigor EV", "XZ+ Lux", "electric", "single-speed ev", None, 26.0, 2021, 2026, True),
+        ("Tata Motors", "Punch EV", "Empowered+ LR", "electric", "single-speed ev", None, 35.0, 2024, 2026, True),
+        ("Tata Motors", "Nexon EV", "Empowered+ LR", "electric", "single-speed ev", None, 45.0, 2020, 2026, True),
+        ("Tata Motors", "Curvv EV", "Empowered+ A", "electric", "single-speed ev", None, 55.0, 2024, 2026, True),
+        ("Tata Motors", "Harrier EV", "Empowered AWD", "electric", "single-speed ev", None, 65.0, 2025, 2026, True),
+        # Mahindra (13 models)
+        ("Mahindra", "Thar", "LX 4WD Diesel", "diesel", "automatic", 2184, None, 2020, 2026, False),
+        ("Mahindra", "Thar Roxx", "AX7L 4WD", "diesel", "automatic", 2184, None, 2024, 2026, False),
+        ("Mahindra", "Scorpio Classic", "S11", "diesel", "manual", 2184, None, 2014, 2026, False),
+        ("Mahindra", "Scorpio N", "Z8L 4XPLOR", "diesel", "automatic", 2198, None, 2022, 2026, False),
+        ("Mahindra", "XUV300", "W8(O)", "diesel", "amt", 1497, None, 2019, 2024, False),
+        ("Mahindra", "XUV 3XO", "AX7L Turbo", "petrol", "automatic", 1197, None, 2024, 2026, False),
+        ("Mahindra", "XUV500", "W11(O)", "diesel", "automatic", 2179, None, 2011, 2021, False),
+        ("Mahindra", "XUV700", "AX7L Diesel", "diesel", "automatic", 2184, None, 2021, 2026, False),
+        ("Mahindra", "Bolero", "B6(O)", "diesel", "manual", 1493, None, 2012, 2026, False),
+        ("Mahindra", "Bolero Neo", "N10(O)", "diesel", "manual", 1493, None, 2021, 2026, False),
+        ("Mahindra", "XUV400", "EL Pro", "electric", "single-speed ev", None, 39.4, 2023, 2026, True),
+        ("Mahindra", "BE 6", "Pack Three", "electric", "single-speed ev", None, 79.0, 2025, 2026, True),
+        ("Mahindra", "XEV 9e", "Pack Three", "electric", "single-speed ev", None, 79.0, 2025, 2026, True),
+        # Honda (10 models)
+        ("Honda", "City", "VX CVT", "petrol", "cvt", 1498, None, 2014, 2026, False),
+        ("Honda", "City e:HEV", "ZX Hybrid", "hybrid", "e-cvt", 1498, None, 2022, 2026, False),
+        ("Honda", "Amaze", "VX CVT", "petrol", "cvt", 1199, None, 2013, 2026, False),
+        ("Honda", "Elevate", "ZX CVT", "petrol", "cvt", 1498, None, 2023, 2026, False),
+        ("Honda", "Jazz", "ZX CVT", "petrol", "cvt", 1199, None, 2015, 2023, False),
+        ("Honda", "WR-V", "VX Diesel", "diesel", "manual", 1498, None, 2017, 2023, False),
+        ("Honda", "Civic", "ZX CVT", "petrol", "cvt", 1799, None, 2019, 2021, False),
+        ("Honda", "Accord", "Hybrid", "hybrid", "e-cvt", 1993, None, 2016, 2020, False),
+        ("Honda", "Brio", "VX", "petrol", "manual", 1198, None, 2011, 2019, False),
+        ("Honda", "Mobilio", "RS Diesel", "diesel", "manual", 1498, None, 2014, 2017, False),
+        # Toyota (11 models)
+        ("Toyota", "Innova", "2.5 V", "diesel", "manual", 2494, None, 2005, 2016, False),
+        ("Toyota", "Innova Crysta", "2.4 GX", "diesel", "manual", 2393, None, 2016, 2026, False),
+        ("Toyota", "Innova Hycross", "ZX(O) Hybrid", "hybrid", "e-cvt", 1987, None, 2022, 2026, False),
+        ("Toyota", "Fortuner", "Legender 4x4", "diesel", "automatic", 2755, None, 2016, 2026, False),
+        ("Toyota", "Glanza", "V AMT", "petrol", "amt", 1197, None, 2019, 2026, False),
+        ("Toyota", "Urban Cruiser Hyryder", "V Hybrid", "hybrid", "e-cvt", 1490, None, 2022, 2026, False),
+        ("Toyota", "Rumion", "V AT", "petrol", "automatic", 1462, None, 2023, 2026, False),
+        ("Toyota", "Hilux", "High AT", "diesel", "automatic", 2755, None, 2022, 2026, False),
+        ("Toyota", "Camry", "Elegance Hybrid", "hybrid", "e-cvt", 2487, None, 2019, 2026, False),
+        ("Toyota", "Etios", "VX", "petrol", "manual", 1496, None, 2010, 2020, False),
+        ("Toyota", "Urban Cruiser Taisor", "V Turbo", "petrol", "automatic", 998, None, 2024, 2026, False),
+        # Kia (7 models)
+        ("Kia", "Seltos", "GTX+ DCT", "petrol", "dct", 1482, None, 2019, 2026, False),
+        ("Kia", "Sonet", "HTX Diesel AT", "diesel", "automatic", 1493, None, 2020, 2026, False),
+        ("Kia", "Carens", "Luxury Plus", "petrol", "dct", 1482, None, 2022, 2026, False),
+        ("Kia", "Carnival", "Limousine+", "diesel", "automatic", 2151, None, 2020, 2026, False),
+        ("Kia", "Syros", "HTX+ DCT", "petrol", "dct", 998, None, 2025, 2026, False),
+        ("Kia", "EV6", "GT-Line AWD", "electric", "single-speed ev", None, 77.4, 2022, 2026, True),
+        ("Kia", "EV9", "GT-Line AWD", "electric", "single-speed ev", None, 99.8, 2024, 2026, True),
+        # MG Motor (7 models)
+        ("MG Motor", "Hector", "Savvy Pro CVT", "petrol", "cvt", 1451, None, 2019, 2026, False),
+        ("MG Motor", "Hector Plus", "Sharp Pro Diesel", "diesel", "manual", 1956, None, 2020, 2026, False),
+        ("MG Motor", "Astor", "Savvy Pro", "petrol", "cvt", 1498, None, 2021, 2026, False),
+        ("MG Motor", "Gloster", "Savvy 4WD", "diesel", "automatic", 1996, None, 2020, 2026, False),
+        ("MG Motor", "ZS EV", "Essence", "electric", "single-speed ev", None, 50.3, 2020, 2026, True),
+        ("MG Motor", "Comet EV", "Exclusive", "electric", "single-speed ev", None, 17.3, 2023, 2026, True),
+        ("MG Motor", "Windsor EV", "Essence Pro", "electric", "single-speed ev", None, 38.0, 2024, 2026, True),
+        # BYD (4 models)
+        ("BYD", "Atto 3", "Superior", "electric", "single-speed ev", None, 60.48, 2022, 2026, True),
+        ("BYD", "Seal", "Performance AWD", "electric", "single-speed ev", None, 82.56, 2024, 2026, True),
+        ("BYD", "eMAX 7", "Superior", "electric", "single-speed ev", None, 71.8, 2024, 2026, True),
+        ("BYD", "Sealion 7", "Performance", "electric", "single-speed ev", None, 82.56, 2025, 2026, True),
+        # Renault, Nissan, VW, Skoda, Citroen, Jeep, Ford, Chevrolet, Fiat, Datsun, Isuzu, Force, Luxury
+        ("Renault", "Kwid", "Climber", "petrol", "amt", 999, None, 2015, 2026, False),
+        ("Renault", "Triber", "RXZ", "petrol", "amt", 999, None, 2019, 2026, False),
+        ("Renault", "Kiger", "RXZ Turbo CVT", "petrol", "cvt", 999, None, 2021, 2026, False),
+        ("Nissan", "Magnite", "Tekna+ CVT", "petrol", "cvt", 999, None, 2020, 2026, False),
+        ("Volkswagen", "Polo", "GT TSI", "petrol", "automatic", 999, None, 2010, 2022, False),
+        ("Volkswagen", "Virtus", "GT Plus DSG", "petrol", "dct", 1498, None, 2022, 2026, False),
+        ("Volkswagen", "Taigun", "GT Plus DSG", "petrol", "dct", 1498, None, 2021, 2026, False),
+        ("Skoda", "Kushaq", "Monte Carlo DSG", "petrol", "dct", 1498, None, 2021, 2026, False),
+        ("Skoda", "Slavia", "Style 1.5 DSG", "petrol", "dct", 1498, None, 2022, 2026, False),
+        ("Skoda", "Kodiaq", "L&K 4x4", "petrol", "dct", 1984, None, 2017, 2026, False),
+        ("Citroen", "C3", "Shine Turbo", "petrol", "automatic", 1199, None, 2022, 2026, False),
+        ("Citroen", "eC3", "Shine", "electric", "single-speed ev", None, 29.2, 2023, 2026, True),
+        ("Citroen", "Basalt", "Max Turbo AT", "petrol", "automatic", 1199, None, 2024, 2026, False),
+        ("Jeep", "Compass", "Model S 4x4", "diesel", "automatic", 1956, None, 2017, 2026, False),
+        ("Jeep", "Meridian", "Overland 4x4", "diesel", "automatic", 1956, None, 2022, 2026, False),
+        ("Ford", "EcoSport", "Titanium+ TDCi", "diesel", "manual", 1498, None, 2013, 2021, False),
+        ("Ford", "Endeavour", "Titanium+ 4x4", "diesel", "automatic", 1996, None, 2016, 2021, False),
+        ("Chevrolet", "Beat", "LTZ Diesel", "diesel", "manual", 936, None, 2010, 2017, False),
+        ("Fiat", "Punto Evo", "90HP Emotion", "diesel", "manual", 1248, None, 2014, 2019, False),
+        ("Datsun", "GO+", "T(O) CVT", "petrol", "cvt", 1198, None, 2015, 2022, False),
+        ("Isuzu", "D-Max V-Cross", "Z Prestige 4x4", "diesel", "automatic", 1898, None, 2016, 2026, False),
+        ("Force Motors", "Gurkha", "5-Door 4x4", "diesel", "manual", 2596, None, 2021, 2026, False),
+        ("BMW", "3 Series Gran Limousine", "330Li M Sport", "petrol", "automatic", 1998, None, 2021, 2026, False),
+        ("BMW", "X1", "sDrive18d M Sport", "diesel", "automatic", 1995, None, 2016, 2026, False),
+        ("Mercedes-Benz", "C-Class", "C200", "petrol", "automatic", 1496, None, 2018, 2026, False),
+        ("Mercedes-Benz", "GLA", "220d 4MATIC", "diesel", "automatic", 1950, None, 2015, 2026, False),
+        ("Audi", "A4", "Technology", "petrol", "dct", 1984, None, 2016, 2026, False),
+        ("Audi", "Q3", "Technology Quattro", "petrol", "dct", 1984, None, 2015, 2026, False),
+        ("Volvo", "XC40 Recharge", "Twin Motor", "electric", "single-speed ev", None, 78.0, 2022, 2026, True),
+        ("Jaguar", "F-Pace", "R-Dynamic S", "diesel", "automatic", 1997, None, 2017, 2025, False),
+        ("Land Rover", "Defender", "110 HSE", "diesel", "automatic", 2997, None, 2020, 2026, False),
+        ("Lexus", "ES 300h", "Luxury", "hybrid", "e-cvt", 2487, None, 2018, 2026, False),
+        ("MINI", "Cooper S", "3-Door", "petrol", "dct", 1998, None, 2018, 2026, False),
+        ("Porsche", "Cayenne", "Standard", "petrol", "automatic", 2995, None, 2018, 2026, False),
     ]
-    if VehicleSpecification.query.count() == 0:
-        for b, m, v, f, t, cc, ikm, idays in specs:
+    existing_specs = {(r.brand, r.model, r.variant) for r in VehicleSpecification.query.all()}
+    for b, m, v, f, t, cc, bkwh, yf, yt, is_ev in specs:
+        if (b, m, v) not in existing_specs:
             db.session.add(VehicleSpecification(
                 brand=b, model=m, variant=v, fuel_type=f, transmission_type=t,
-                engine_cc=cc, service_interval_km=ikm, service_interval_days=idays
+                engine_cc=cc, battery_kwh=bkwh, year_from=yf, year_to=yt, is_ev=is_ev,
+                service_interval_km=10000, service_interval_days=365,
             ))
 
     if not Coupon.query.filter_by(code="AUTOCARE10").first():
@@ -246,20 +429,39 @@ def seed_demo_data():
                 for stime in ["09:00 AM", "11:00 AM", "02:00 PM", "04:00 PM"]:
                     db.session.add(AppointmentSlot(garage_id=g.id, slot_date=sdate, slot_time=stime, max_capacity=3))
 
-    # Demo Sellers
-    s1 = User.query.filter_by(email="seller1.demo@autocare.in").first()
-    if not s1:
-        s1 = User(name="Rohan Patel", email="seller1.demo@autocare.in", phone="9820044556", address="Auto Market, Opera House, Mumbai", password_hash=hash_password("Demo@1234"), role="seller", is_verified=True)
-        db.session.add(s1)
-        db.session.flush()
-        db.session.add(NotificationPreference(user_id=s1.id))
-        db.session.add(SellerProfile(
-            user_id=s1.id, store_name="GenuineDrive Spares India",
-            store_description="Authorized distributor of OEM-spec filters, oils, braking and electrical components.",
-            store_address="Shop 14, Lamington Road Auto Hub, Mumbai", city="Mumbai", state="Maharashtra", pincode="400004",
-            business_phone="9820044556", business_email="seller1.demo@autocare.in", gst_number="27AABCG5678H1Z9",
-            verification_status="verified"
-        ))
+    # 8 Demonstration Spare Parts Shops across India (clearly marked is_demo=True)
+    demo_shops = [
+        ("seller1.demo@autocare.in", "Rohan Patel", "9820044556", "GenuineDrive Spares India", "Shop 14, Lamington Road Auto Hub, Mumbai", "Mumbai", "Maharashtra", "400004", 18.9602, 72.8162, "27AABCG5678H1Z9", True, True),
+        ("seller2.demo@autocare.in", "Sandeep Kulkarni", "9849055667", "Deccan Auto Spares & Lubricants", "12-4-88, Minister Road, Secunderabad, Hyderabad", "Hyderabad", "Telangana", "500003", 17.4344, 78.4867, "36AABCD1122K1Z1", True, True),
+        ("seller3.demo@autocare.in", "Arjun Gowda", "9845066778", "SiliconCity OEM Parts Hub", "No. 45, JC Road Auto Market, Bengaluru", "Bengaluru", "Karnataka", "560002", 12.9611, 77.5844, "29AABCS3344L1Z2", True, True),
+        ("seller4.demo@autocare.in", "Karthik Subramanian", "9840077889", "Marina Bay Auto Components", "88, Whites Road, Royapettah, Chennai", "Chennai", "Tamil Nadu", "600014", 13.0569, 80.2588, "33AABCM5566M1Z3", True, True),
+        ("seller5.demo@autocare.in", "Vikramjit Singh", "9811088990", "Capital Motor Spares – Kashmere Gate", "Shop 210, Guru Nanak Auto Market, Delhi", "New Delhi", "Delhi", "110006", 28.6675, 77.2282, "07AABCC7788N1Z4", True, True),
+        ("seller6.demo@autocare.in", "Prashant Deshmukh", "9822099001", "Sahyadri Auto & EV Parts", "Plot 9, Nana Peth Auto Bazaar, Pune", "Pune", "Maharashtra", "411002", 18.5146, 73.8669, "27AABCS9900P1Z5", True, True),
+        ("seller7.demo@autocare.in", "Nikhil Mehta", "9825011223", "Gujarat Highway Tyres & Batteries", "19, Mirzapur Auto Market, Ahmedabad", "Ahmedabad", "Gujarat", "380001", 23.0300, 72.5830, "24AABCG2233Q1Z6", True, False),
+        ("seller8.demo@autocare.in", "Sourav Chatterjee", "9830022334", "Bengal Metro Auto Spares", "42, Mullick Bazar, Kolkata", "Kolkata", "West Bengal", "700017", 22.5480, 88.3650, "19AABCB4455R1Z7", True, True),
+    ]
+    seller_users = []
+    for email, sname, phone, stname, addr, city, state, pin, lat, lng, gst, deliv, pick in demo_shops:
+        su = User.query.filter_by(email=email).first()
+        if not su:
+            su = User(name=sname, email=email, phone=phone, address=addr, password_hash=hash_password("Demo@1234"), role="seller", is_verified=True)
+            db.session.add(su)
+            db.session.flush()
+            db.session.add(NotificationPreference(user_id=su.id))
+            db.session.add(SellerProfile(
+                user_id=su.id, store_name=stname,
+                store_description=f"Demonstration merchant storefront in {city} for OEM-spec oils, tyres, batteries, filters & EV accessories.",
+                store_address=addr, city=city, state=state, pincode=pin, lat=lat, lng=lng,
+                business_phone=phone, business_email=email, gst_number=gst,
+                delivery_available=deliv, pickup_available=pick,
+                verification_status="verified", is_demo=True,
+            ))
+        else:
+            sp = SellerProfile.query.filter_by(user_id=su.id).first()
+            if sp:
+                sp.lat, sp.lng, sp.is_demo = lat, lng, True
+        seller_users.append(su)
+    s1 = seller_users[0]
 
     # Demo Vehicle for Aarav
     if cust and not Vehicle.query.filter_by(user_id=cust.id, reg_number="TS09EX4512").first():
@@ -346,12 +548,40 @@ def seed_demo_data():
                 True, vbrand, vmodel, None, yf, yt, "verified_compatible",
                 f"Demonstration catalog variant for {vbrand} {vmodel}",
             ))
-    for (pname, cslug, brand, oem, sku, sp, mrp, gst, warr, stock, oem_v, cbrand, cmodel, cvar, yf, yt, cstat, cnotes) in parts_seed:
+    # Add EV & Shop-distributed products so we have 120+ realistic demo products across all 8 demo shops
+    ev_templates = [
+        ("ev-accessories", "Exide", "Type-2 Portable EV Charging Cable (7.4 kW)", 18, 24, 11500, 13900),
+        ("ev-accessories", "Bosch", "12V Auxiliary AGM Battery for EVs", 28, 36, 4950, 5800),
+        ("tyres", "Michelin", "e.Primacy Low Rolling Resistance EV Tyre", 28, 60, 10200, 11800),
+    ]
+    for cslug, brand, base_name, gst, warr, sp, mrp in ev_templates:
+        idx += 1
+        parts_seed.append((
+            f"{brand} {base_name}", cslug, brand, f"EV-{idx}", f"SKU-EV-{idx}",
+            sp, mrp, gst, warr, 12, True, "Tata Motors", "Nexon EV", None, 2020, 2026,
+            "verified_compatible", "EV-compatible component (no ICE fluids)",
+        ))
+
+    for extra_i in range(60):
+        idx += 1
+        shop_base = cat_templates[extra_i % len(cat_templates)]
+        cslug, brand, base_name, gst, warr, sp, mrp = shop_base
+        vbrand, vmodel, yf, yt = vehicle_targets[extra_i % len(vehicle_targets)]
+        parts_seed.append((
+            f"{brand} {base_name} Pro-Spec ({vmodel} #{idx})",
+            cslug, brand, f"OEM-{idx}", f"SKU-SHP-{idx}",
+            sp + (extra_i % 5) * 120, mrp + (extra_i % 5) * 150, gst, warr, 10 + (extra_i % 25),
+            True, vbrand, vmodel, None, yf, yt, "verified_compatible",
+            f"Demonstration SKU #{idx} for {vbrand} {vmodel}",
+        ))
+
+    for p_idx, (pname, cslug, brand, oem, sku, sp, mrp, gst, warr, stock, oem_v, cbrand, cmodel, cvar, yf, yt, cstat, cnotes) in enumerate(parts_seed):
         if Product.query.filter_by(sku=sku).first():
             continue
         cat = cat_map.get(cslug)
+        assigned_seller = seller_users[p_idx % len(seller_users)]
         prod = Product(
-            seller_id=s1.id, category_id=cat.id if cat else None,
+            seller_id=assigned_seller.id, category_id=cat.id if cat else None,
             name=pname, slug=slugify(pname), brand=brand, oem_part_number=oem, sku=sku,
             description=f"{brand} {pname}. {cnotes}.",
             selling_price=Decimal(str(sp)), mrp=Decimal(str(mrp)), gst_rate=Decimal(str(gst)),

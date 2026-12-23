@@ -1,19 +1,19 @@
 /* AutoCare Express – Obsidian + Velocity X + Apex Automotive Design System */
 :root {
-  --ac-midnight: #09111F;
-  --ac-obsidian: #080C14;
-  --ac-graphite: #182230;
-  --ac-sapphire: #2563EB;
-  --ac-electric: #3B82F6;
+  --ac-midnight: #0D1524;
+  --ac-obsidian: #080D16;
+  --ac-graphite: #1A2433;
+  --ac-sapphire: #2457E6;
+  --ac-electric: #3478F6;
   --ac-titanium: #B8C2CF;
-  --ac-porcelain: #F7F8FA;
+  --ac-porcelain: #F5F7FA;
   --ac-white: #FFFFFF;
   --ac-text: #101828;
   --ac-text-secondary: #475467;
-  --ac-border: #E2E8F0;
-  --ac-success: #15803D;
+  --ac-border: #E4E7EC;
+  --ac-success: #16834A;
   --ac-warning: #B45309;
-  --ac-emergency: #DC2626;
+  --ac-emergency: #D92D20;
   --ac-radius: 14px;
   --ac-transition: 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -86,10 +86,11 @@ body.is-home .ac-header.scrolled {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 12px 24px;
+  gap: 12px;
+  padding: 10px 20px;
   max-width: 1400px;
   margin: 0 auto;
+  min-width: 0;
 }
 
 .ac-brand {
@@ -101,33 +102,31 @@ body.is-home .ac-header.scrolled {
   font-family: 'Plus Jakarta Sans', 'Manrope', sans-serif;
   font-weight: 800;
   font-size: 1.05rem;
-}
-
-.ac-brand small {
-  display: block;
-  font-size: 0.68rem;
-  font-weight: 500;
-  color: var(--ac-titanium);
-  letter-spacing: 0.02em;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .ac-loc-pill {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 0 14px;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 12px;
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid rgba(184, 194, 207, 0.2);
   color: #fff;
-  font-size: 0.84rem;
+  font-size: 0.82rem;
   cursor: pointer;
   transition: background-color var(--ac-transition);
-  max-width: 240px;
-  white-space: nowrap;
+  max-width: 195px;
+  min-width: 0;
+  flex-shrink: 1;
+}
+.ac-loc-pill span {
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .ac-loc-pill:hover { background: rgba(59, 130, 246, 0.2); }
 
@@ -266,9 +265,9 @@ body.is-home .ac-header.scrolled {
 
 /* ── Split-Screen Auth ── */
 .auth-split {
-  min-height: calc(100vh - 70px);
+  min-height: calc(100vh - 66px);
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 55% 45%;
 }
 .auth-visual {
   background: linear-gradient(160deg, var(--ac-obsidian), var(--ac-midnight) 65%, var(--ac-graphite));

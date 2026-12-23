@@ -134,6 +134,9 @@ class MechanicProfile(db.Model):
     years_experience = db.Column(db.Integer, default=1, nullable=False)
     specializations_json = db.Column(db.Text, default="[]")
     verification_status = db.Column(db.String(30), default="pending", nullable=False)
+    razorpay_account_id = db.Column(db.String(80), nullable=True)
+    kyc_status = db.Column(db.String(30), default="not_started")
+    settlement_status = db.Column(db.String(30), default="unconnected")
 
 
 class SellerProfile(db.Model):
@@ -150,6 +153,19 @@ class SellerProfile(db.Model):
     business_email = db.Column(db.String(160), nullable=True)
     gst_number = db.Column(db.String(30), nullable=True)
     verification_status = db.Column(db.String(30), default="pending", nullable=False)
+    lat = db.Column(db.Float, nullable=True)
+    lng = db.Column(db.Float, nullable=True)
+    opening_time = db.Column(db.String(20), default="09:00 AM")
+    closing_time = db.Column(db.String(20), default="08:30 PM")
+    delivery_available = db.Column(db.Boolean, default=True)
+    pickup_available = db.Column(db.Boolean, default=True)
+    cover_image = db.Column(db.String(255), nullable=True)
+    logo_image = db.Column(db.String(255), nullable=True)
+    product_categories_json = db.Column(db.Text, default="[]")
+    razorpay_account_id = db.Column(db.String(80), nullable=True)
+    kyc_status = db.Column(db.String(30), default="not_started")
+    settlement_status = db.Column(db.String(30), default="unconnected")
+    is_demo = db.Column(db.Boolean, default=False)
 
 
 class Garage(db.Model):
@@ -247,6 +263,10 @@ class VehicleSpecification(db.Model):
     fuel_type = db.Column(db.String(30), nullable=False)
     transmission_type = db.Column(db.String(30), nullable=False)
     engine_cc = db.Column(db.Integer, nullable=True)
+    battery_kwh = db.Column(db.Float, nullable=True)
+    year_from = db.Column(db.Integer, default=2015)
+    year_to = db.Column(db.Integer, default=2026)
+    is_ev = db.Column(db.Boolean, default=False)
     service_interval_km = db.Column(db.Integer, default=10000)
     service_interval_days = db.Column(db.Integer, default=365)
 
@@ -864,6 +884,10 @@ class Payment(db.Model):
     currency = db.Column(db.String(10), default="INR")
     status = db.Column(db.String(30), default="created")
     is_test_mode = db.Column(db.Boolean, default=True)
+    merchant_user_id = db.Column(db.Integer, nullable=True)
+    transfer_id = db.Column(db.String(80), nullable=True)
+    transfer_status = db.Column(db.String(40), default="not_initiated")
+    settlement_status = db.Column(db.String(40), default="pending")
     created_at = db.Column(db.DateTime, default=utcnow)
 
 
@@ -892,6 +916,10 @@ class Invoice(db.Model):
     total_amount = db.Column(db.Numeric(10, 2), default=Decimal("0.00"))
     payment_ref = db.Column(db.String(50), nullable=True)
     is_test_mode = db.Column(db.Boolean, default=True)
+    merchant_user_id = db.Column(db.Integer, nullable=True)
+    transfer_id = db.Column(db.String(80), nullable=True)
+    transfer_status = db.Column(db.String(40), default="not_initiated")
+    settlement_status = db.Column(db.String(40), default="pending")
     created_at = db.Column(db.DateTime, default=utcnow)
     items = db.relationship("InvoiceItem", backref="invoice", cascade="all, delete-orphan")
 

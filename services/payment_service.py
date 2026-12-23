@@ -14,21 +14,28 @@ def create_payment_intent(user_id: int, entity_type: str, entity_id: int, method
             return existing, {"idempotent": True}
 
     amount = Decimal("0.00")
+    merchant_uid = None
     if entity_type == "order":
         obj = Order.query.filter_by(id=entity_id, user_id=user_id).first()
         if not obj:
             raise ValueError("Order not found")
         amount = Decimal(str(obj.total_amount))
+        if obj.items:
+            merchant_uid = obj.items[0].seller_id
     elif entity_type == "booking":
         obj = ServiceBooking.query.filter_by(id=entity_id, user_id=user_id).first()
         if not obj:
             raise ValueError("Booking not found")
         amount = Decimal(str(obj.final_amount or obj.estimated_amount or 0))
+        if obj.garage:
+            merchant_uid = obj.garage.owner_user_id
     elif entity_type == "towing":
         obj = TowingRequest.query.filter_by(id=entity_id, user_id=user_id).first()
         if not obj:
             raise ValueError("Towing request not found")
         amount = Decimal(str(obj.final_charge or obj.estimated_charge or 0))
+        if obj.garage:
+            merchant_uid = obj.garage.owner_user_id
     else:
         raise ValueError("Unsupported payment target")
 
@@ -46,12 +53,15 @@ def create_payment_intent(user_id: int, entity_type: str, entity_id: int, method
         user_id=user_id,
         entity_type=entity_type,
         entity_id=entity_id,
+        merchant_user_id=merchant_uid,
         gateway=gateway,
         gateway_order_id=gw_order_id,
         idempotency_key=idempotency_key,
         amount=amount,
         status="created",
         is_test_mode=(gateway == "razorpay_test"),
+        transfer_status="not_initiated",
+        settlement_status="pending",
     )
     db.session.add(pay)
     db.session.commit()

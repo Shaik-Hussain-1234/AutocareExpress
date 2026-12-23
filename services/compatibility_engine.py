@@ -1,9 +1,20 @@
 from models import Product, Vehicle, VehiclePartCompatibility
 
 
+ICE_ONLY_KEYWORDS = ("engine oil", "oil filter", "fuel filter", "spark plug", "clutch", "5w-30", "5w-40", "0w-40")
+
+
 def check_product_compatibility(product: Product, vehicle: Vehicle) -> str:
     if not vehicle or not product:
         return "Compatibility requires confirmation"
+
+    # Electric Vehicle rule: never recommend ICE oil, fuel filters, spark plugs, or clutches to EVs
+    if (vehicle.fuel_type or "").lower() == "electric":
+        pname = (product.name or "").lower()
+        cname = (product.category.name if product.category else "").lower()
+        if any(k in pname or k in cname for k in ICE_ONLY_KEYWORDS):
+            return "Not compatible"
+
     rules = product.compatibilities or []
     if not rules:
         return "Compatibility requires confirmation"

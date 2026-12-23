@@ -88,7 +88,8 @@ app = create_app()
 if __name__ == "__main__":
     with app.app_context():
         db.create_all()
-        from scripts.seed_and_migrate import seed_demo_data, seed_reference_catalogs
+        from scripts.seed_and_migrate import ensure_schema_columns, seed_demo_data, seed_reference_catalogs
+        ensure_schema_columns()
         seed_reference_catalogs()
         seed_demo_data()
     app.run(debug=app.config["DEBUG"], host="0.0.0.0", port=int(os.getenv("PORT", 5000)))

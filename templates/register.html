@@ -4,82 +4,116 @@
 <div class="auth-split">
   <div class="auth-visual">
     <div>
-      <span class="badge bg-primary mb-3">3-Role Automotive Ecosystem</span>
-      <h1 class="fw-bold display-6 mb-3">Join AutoCare Express</h1>
-      <p class="text-secondary">Choose Customer, Mechanic / Service Centre, or Spare Parts Seller to unlock tailored workflows.</p>
+      <span class="badge bg-primary mb-3">3-Role Automotive Platform</span>
+      <h1 class="fw-bold display-6 mb-3">Every Journey Deserves Better Care.</h1>
+      <p class="text-secondary">Register as a Vehicle Owner, Mechanic / Garage Owner, or Spare Parts Seller with instant dashboard access.</p>
     </div>
-    <div class="d-grid gap-2 small text-secondary">
-      <div><i class="fas fa-check text-info me-2"></i>Email OTP verification &amp; encrypted credentials</div>
-      <div><i class="fas fa-check text-info me-2"></i>12-component vehicle health &amp; private document wallet</div>
-      <div><i class="fas fa-check text-info me-2"></i>19-stage live service tracking &amp; QR-verified invoices</div>
+    <div class="text-center my-4">
+      <img src="/static/images/hero-car.svg" alt="AutoCare Express" class="img-fluid rounded-4" style="max-height:220px">
     </div>
+    <div class="small text-secondary">&copy; 2026 AutoCare Express • Direct Account Activation</div>
   </div>
 
   <div class="auth-form-pane">
     <div class="w-100" style="max-width:560px">
       <h2 class="fw-bold mb-1">Create Your Account</h2>
-      <p class="text-muted small mb-3">Select your account type below.</p>
+      <p class="text-muted small mb-3">Select your account role to begin.</p>
       <div id="alertBox"></div>
 
+      <!-- 3 Role Cards -->
       <div class="row g-2 mb-4" role="radiogroup" aria-label="Account Type">
-        <div class="col-4"><button type="button" class="btn w-100 btn-primary role-btn" onclick="selectRole('customer', this)">Customer</button></div>
-        <div class="col-4"><button type="button" class="btn w-100 btn-outline-primary role-btn" onclick="selectRole('mechanic', this)">Mechanic</button></div>
+        <div class="col-4"><button type="button" class="btn w-100 btn-primary role-btn" onclick="selectRole('customer', this)">Vehicle Owner</button></div>
+        <div class="col-4"><button type="button" class="btn w-100 btn-outline-primary role-btn" onclick="selectRole('mechanic', this)">Mechanic / Garage</button></div>
         <div class="col-4"><button type="button" class="btn w-100 btn-outline-primary role-btn" onclick="selectRole('seller', this)">Parts Seller</button></div>
+      </div>
+
+      <!-- Progress Indicator for Multi-Step -->
+      <div id="stepIndicator" class="mb-3 small fw-semibold text-primary" style="display:none">
+        Step <span id="stepNum">1</span> of 2: <span id="stepLabel">Account Credentials</span>
       </div>
 
       <form onsubmit="submitRegister(event)">
         <input type="hidden" id="regRole" value="customer">
-        <div class="row g-3">
-          <div class="col-md-6"><label class="form-label small fw-semibold">Full Name *</label><input type="text" id="name" class="form-control" required></div>
-          <div class="col-md-6"><label class="form-label small fw-semibold">Email Address *</label><input type="email" id="email" class="form-control" required></div>
-          <div class="col-md-6"><label class="form-label small fw-semibold">Mobile (+91 or 10 digits) *</label><input type="tel" id="phone" class="form-control" placeholder="+91 9876543210" required></div>
-          <div class="col-md-6"><label class="form-label small fw-semibold">City / Address</label><input type="text" id="address" class="form-control"></div>
-          <div class="col-md-6">
-            <label class="form-label small fw-semibold">Password *</label>
-            <div class="input-group">
-              <input type="password" id="password" class="form-control" required oninput="checkPwRules(this.value)">
-              <button type="button" class="btn btn-outline-secondary" onclick="toggleRegPw('password', this)"><i class="fas fa-eye"></i></button>
+
+        <!-- Step 1: Personal & Password -->
+        <div id="regStep1">
+          <div class="row g-3">
+            <div class="col-md-6"><label class="form-label small fw-semibold">Full / Owner Name *</label><input type="text" id="name" class="form-control" required></div>
+            <div class="col-md-6"><label class="form-label small fw-semibold">Email Address *</label><input type="email" id="email" class="form-control" required></div>
+            <div class="col-md-6"><label class="form-label small fw-semibold">Mobile (+91 or 10 digits) *</label><input type="tel" id="phone" class="form-control" placeholder="+91 9876543210" required></div>
+            <div class="col-md-6"><label class="form-label small fw-semibold">City / Address</label><input type="text" id="address" class="form-control"></div>
+            <div class="col-md-6">
+              <label class="form-label small fw-semibold">Password *</label>
+              <div class="input-group">
+                <input type="password" id="password" class="form-control" required oninput="checkPwRules(this.value)">
+                <button type="button" class="btn btn-outline-secondary" onclick="toggleRegPw('password')" aria-label="Toggle Password"><i class="fas fa-eye"></i></button>
+              </div>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label small fw-semibold">Confirm Password *</label>
+              <div class="input-group">
+                <input type="password" id="confirm_password" class="form-control" required>
+                <button type="button" class="btn btn-outline-secondary" onclick="toggleRegPw('confirm_password')" aria-label="Toggle Confirm Password"><i class="fas fa-eye"></i></button>
+              </div>
+            </div>
+            <div class="col-12">
+              <div class="p-2 rounded border small d-flex flex-wrap gap-3" id="pwChecklist">
+                <span id="pwLen" class="text-muted">8+ chars</span>
+                <span id="pwUp" class="text-muted">1 Uppercase</span>
+                <span id="pwLow" class="text-muted">1 Lowercase</span>
+                <span id="pwNum" class="text-muted">1 Number</span>
+                <span id="pwSpec" class="text-muted">1 Special</span>
+              </div>
+            </div>
+            <div class="col-12">
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="acceptTerms" required>
+                <label class="form-check-label small" for="acceptTerms">I accept the AutoCare Express Terms &amp; Conditions and Privacy Policy.</label>
+              </div>
             </div>
           </div>
-          <div class="col-md-6">
-            <label class="form-label small fw-semibold">Confirm Password *</label>
-            <input type="password" id="confirm_password" class="form-control" required>
+          <div id="step1NextWrap" class="mt-4" style="display:none">
+            <button type="button" class="btn btn-primary w-100" onclick="goStep(2)">Continue to Business Details <i class="fas fa-arrow-right ms-1"></i></button>
           </div>
-          <div class="col-12">
-            <div class="p-2 rounded border small d-flex flex-wrap gap-3" id="pwChecklist">
-              <span id="pwLen" class="text-muted">8+ chars</span>
-              <span id="pwUp" class="text-muted">1 Uppercase</span>
-              <span id="pwLow" class="text-muted">1 Lowercase</span>
-              <span id="pwNum" class="text-muted">1 Number</span>
-              <span id="pwSpec" class="text-muted">1 Special</span>
+        </div>
+
+        <!-- Step 2: Mechanic or Seller Business Details -->
+        <div id="regStep2" style="display:none">
+          <div id="mechanicFields" class="p-3 rounded border mb-3" style="display:none">
+            <h6 class="fw-bold text-primary mb-2">Workshop &amp; Service Details</h6>
+            <div class="row g-2">
+              <div class="col-md-6"><input type="text" id="garage_name" class="form-control form-control-sm" placeholder="Garage Name *"></div>
+              <div class="col-md-6"><input type="text" id="mech_city" class="form-control form-control-sm" placeholder="City *"></div>
+              <div class="col-12"><input type="text" id="garage_address" class="form-control form-control-sm" placeholder="Shop Address *"></div>
+              <div class="col-md-4"><input type="text" id="mech_state" class="form-control form-control-sm" placeholder="State"></div>
+              <div class="col-md-4"><input type="text" id="mech_pin" class="form-control form-control-sm" placeholder="Pincode"></div>
+              <div class="col-md-4"><input type="text" id="mech_hours" class="form-control form-control-sm" placeholder="Hours (9AM - 8PM)"></div>
+              <div class="col-12"><input type="text" id="mech_specs" class="form-control form-control-sm" placeholder="Specialisations (e.g. Engine, AC, EV, Brakes)"></div>
+              <div class="col-12"><div class="form-check"><input class="form-check-input" type="checkbox" id="offers_towing"><label class="form-check-label small" for="offers_towing">Offers 24&times;7 Emergency Towing</label></div></div>
             </div>
           </div>
-        </div>
 
-        <div id="mechanicFields" class="mt-3 p-3 rounded border" style="display:none">
-          <h6 class="fw-bold text-primary mb-2">Workshop Verification Details</h6>
-          <div class="row g-2">
-            <div class="col-md-6"><input type="text" id="garage_name" class="form-control form-control-sm" placeholder="Garage Name *"></div>
-            <div class="col-md-6"><input type="text" id="mech_city" class="form-control form-control-sm" placeholder="City *"></div>
-            <div class="col-12"><input type="text" id="garage_address" class="form-control form-control-sm" placeholder="Garage Address *"></div>
-            <div class="col-md-4"><input type="text" id="mech_reg" class="form-control form-control-sm" placeholder="Business Reg No."></div>
-            <div class="col-md-4"><input type="text" id="mech_gst" class="form-control form-control-sm" placeholder="GSTIN"></div>
-            <div class="col-md-4"><input type="number" id="mech_exp" class="form-control form-control-sm" value="3" min="0" placeholder="Years Exp"></div>
-            <div class="col-12"><div class="form-check"><input class="form-check-input" type="checkbox" id="offers_towing"><label class="form-check-label small" for="offers_towing">Offers 24&times;7 Emergency Towing</label></div></div>
+          <div id="sellerFields" class="p-3 rounded border mb-3" style="display:none">
+            <h6 class="fw-bold text-primary mb-2">Spare Parts Shop Details</h6>
+            <div class="row g-2">
+              <div class="col-md-6"><input type="text" id="store_name" class="form-control form-control-sm" placeholder="Shop Name *"></div>
+              <div class="col-md-6"><input type="text" id="seller_city" class="form-control form-control-sm" placeholder="City *"></div>
+              <div class="col-12"><input type="text" id="store_address" class="form-control form-control-sm" placeholder="Shop Address *"></div>
+              <div class="col-md-4"><input type="text" id="seller_state" class="form-control form-control-sm" placeholder="State"></div>
+              <div class="col-md-4"><input type="text" id="seller_pin" class="form-control form-control-sm" placeholder="Pincode"></div>
+              <div class="col-md-4"><input type="text" id="seller_gst" class="form-control form-control-sm" placeholder="GSTIN (Optional)"></div>
+              <div class="col-12"><input type="text" id="seller_cats" class="form-control form-control-sm" placeholder="Categories (e.g. Engine Oils, Tyres, Batteries)"></div>
+              <div class="col-12"><textarea id="seller_desc" class="form-control form-control-sm" rows="2" placeholder="Business Description"></textarea></div>
+            </div>
+          </div>
+
+          <div class="d-flex gap-2">
+            <button type="button" class="btn btn-outline-secondary w-50" onclick="goStep(1)"><i class="fas fa-arrow-left me-1"></i> Back</button>
+            <button type="submit" id="regBtn2" class="btn btn-primary w-50">Create Account</button>
           </div>
         </div>
 
-        <div id="sellerFields" class="mt-3 p-3 rounded border" style="display:none">
-          <h6 class="fw-bold text-primary mb-2">Spare Parts Store Details</h6>
-          <div class="row g-2">
-            <div class="col-md-6"><input type="text" id="store_name" class="form-control form-control-sm" placeholder="Store Name *"></div>
-            <div class="col-md-6"><input type="text" id="seller_city" class="form-control form-control-sm" placeholder="City *"></div>
-            <div class="col-12"><input type="text" id="store_address" class="form-control form-control-sm" placeholder="Store Address *"></div>
-            <div class="col-md-6"><input type="text" id="seller_gst" class="form-control form-control-sm" placeholder="GSTIN"></div>
-          </div>
-        </div>
-
-        <button type="submit" id="regBtn" class="btn btn-primary w-100 mt-4">Create Account &amp; Verify Email</button>
+        <button type="submit" id="regBtn" class="btn btn-primary w-100 mt-4">Create Customer Account</button>
       </form>
       <p class="text-center small text-muted mt-3 mb-0">Already registered? <a href="/login" class="fw-semibold text-decoration-none">Sign in</a></p>
     </div>
@@ -89,7 +123,7 @@
 
 {% block scripts %}
 <script>
-function toggleRegPw(id, btn) {
+function toggleRegPw(id) {
   const inp = document.getElementById(id);
   inp.type = inp.type === 'password' ? 'text' : 'password';
 }
@@ -112,14 +146,27 @@ function selectRole(role, btn) {
     b.classList.remove('btn-primary'); b.classList.add('btn-outline-primary');
   });
   btn.classList.remove('btn-outline-primary'); btn.classList.add('btn-primary');
+  goStep(1);
+  const isBiz = role !== 'customer';
+  document.getElementById('stepIndicator').style.display = isBiz ? 'block' : 'none';
+  document.getElementById('step1NextWrap').style.display = isBiz ? 'block' : 'none';
+  document.getElementById('regBtn').style.display = isBiz ? 'none' : 'block';
   document.getElementById('mechanicFields').style.display = role === 'mechanic' ? 'block' : 'none';
   document.getElementById('sellerFields').style.display = role === 'seller' ? 'block' : 'none';
+}
+
+function goStep(step) {
+  document.getElementById('regStep1').style.display = step === 1 ? 'block' : 'none';
+  document.getElementById('regStep2').style.display = step === 2 ? 'block' : 'none';
+  document.getElementById('stepNum').textContent = step;
+  document.getElementById('stepLabel').textContent = step === 1 ? 'Account Credentials' : 'Business & Location Details';
 }
 
 async function submitRegister(e) {
   e.preventDefault();
   const pw = document.getElementById('password').value;
   if (pw !== document.getElementById('confirm_password').value) return showAlert('Passwords do not match', 'error');
+  if (!document.getElementById('acceptTerms').checked) return showAlert('Please accept the Terms and Conditions', 'error');
   const phoneDigits = val('phone').replace(/\D/g, '');
   if (phoneDigits.length < 10 || phoneDigits.length > 13) return showAlert('Enter a valid Indian mobile number (+91 or 10 digits)', 'error');
 
@@ -127,15 +174,19 @@ async function submitRegister(e) {
   const payload = {
     name: val('name'), email: val('email'), phone: val('phone'), address: val('address'), password: pw, role,
     garage_name: val('garage_name'), city: role === 'mechanic' ? val('mech_city') : val('seller_city'),
-    garage_address: val('garage_address'), business_reg_number: val('mech_reg'), gst_number: role === 'mechanic' ? val('mech_gst') : val('seller_gst'),
-    years_experience: Number(val('mech_exp') || 1), offers_towing: document.getElementById('offers_towing')?.checked || false,
+    state: role === 'mechanic' ? val('mech_state') : val('seller_state'),
+    pincode: role === 'mechanic' ? val('mech_pin') : val('seller_pin'),
+    garage_address: val('garage_address'), specializations: val('mech_specs'),
+    offers_towing: document.getElementById('offers_towing')?.checked || false,
     store_name: val('store_name'), store_address: val('store_address'),
+    gst_number: val('seller_gst'), product_categories: val('seller_cats'),
+    store_description: val('seller_desc'),
   };
   const res = await api('/api/register', payload);
   if (res.success) {
     showAlert(res.message, 'success');
-    const otpParam = res.dev_otp ? `&dev_otp=${encodeURIComponent(res.dev_otp)}` : '';
-    setTimeout(() => { location.href = `/otp?email=${encodeURIComponent(val('email'))}${otpParam}`; }, 700);
+    const dest = res.data?.redirect || '/dashboard';
+    setTimeout(() => { location.href = dest; }, 650);
   } else {
     showAlert(res.message || 'Registration failed', 'error');
   }

@@ -51,8 +51,6 @@ def api_register():
     if User.query.filter_by(email=email).first():
         return jsonify({"success": False, "message": "An account with this email already exists"}), 409
 
-    otp = f"{secrets.randbelow(900000) + 100000}"
-    verify_tok = secrets.token_urlsafe(24)
     u = User(
         name=name,
         email=email,
@@ -60,10 +58,7 @@ def api_register():
         address=sanitize(data.get("address", "")),
         password_hash=hash_password(password),
         role=role,
-        is_verified=False,
-        otp_code=otp,
-        otp_expires_at=datetime.now(timezone.utc) + timedelta(minutes=15),
-        email_verify_token=verify_tok,
+        is_verified=True,
     )
     db.session.add(u)
     db.session.flush()
@@ -74,12 +69,15 @@ def api_register():
     elif role == "mechanic":
         gname = sanitize(data.get("garage_name", f"{name}'s AutoCare Garage"))
         gaddr = sanitize(data.get("garage_address", data.get("address", "India")))
+        specs = data.get("specializations") or ["General Servicing"]
+        if isinstance(specs, str):
+            specs = [s.strip() for s in specs.split(",") if s.strip()]
         mp = MechanicProfile(
             user_id=u.id,
             business_reg_number=sanitize(data.get("business_reg_number", "")),
             gst_number=sanitize(data.get("gst_number", "")),
             years_experience=int(data.get("years_experience") or 1),
-            specializations_json=json.dumps(data.get("specializations") or ["General Servicing"]),
+            specializations_json=json.dumps(specs),
             verification_status="pending",
         )
         db.session.add(mp)
@@ -89,37 +87,56 @@ def api_register():
             owner_user_id=u.id,
             name=gname,
             address=gaddr,
-            city=sanitize(data.get("city", "Hyderabad")),
-            state=sanitize(data.get("state", "Telangana")),
-            pincode=sanitize(data.get("pincode", "500001")),
+            city=sanitize(data.get("city", "")),
+            state=sanitize(data.get("state", "")),
+            pincode=sanitize(data.get("pincode", "")),
             phone=phone,
             email=email,
+            lat=float(data["lat"]) if data.get("lat") else None,
+            lng=float(data["lng"]) if data.get("lng") else None,
+            opening_time=sanitize(data.get("opening_time", "09:00 AM")),
+            closing_time=sanitize(data.get("closing_time", "08:00 PM")),
+            specializations_json=json.dumps(specs),
             offers_towing=bool(data.get("offers_towing", False)),
             is_available=True,
             is_verified=False,
         ))
     elif role == "seller":
+        cats = data.get("product_categories") or []
+        if isinstance(cats, str):
+            cats = [c.strip() for c in cats.split(",") if c.strip()]
         db.session.add(SellerProfile(
             user_id=u.id,
             store_name=sanitize(data.get("store_name", f"{name} Spares")),
+            store_description=sanitize(data.get("store_description", "")),
             store_address=sanitize(data.get("store_address", data.get("address", ""))),
             city=sanitize(data.get("city", "")),
             state=sanitize(data.get("state", "")),
             pincode=sanitize(data.get("pincode", "")),
+            lat=float(data["lat"]) if data.get("lat") else None,
+            lng=float(data["lng"]) if data.get("lng") else None,
             business_phone=phone,
             business_email=email,
             gst_number=sanitize(data.get("gst_number", "")),
+            product_categories_json=json.dumps(cats),
             verification_status="pending",
         ))
 
     db.session.commit()
-    send_email(email, "Verify your AutoCare Express account", f"Your verification OTP is: {otp}")
+    session.clear()
+    session["user_id"] = u.id
+    session["role"] = u.role
+    session["name"] = u.name
+    session.permanent = True
     log_audit("user_registered", "user", u.id, {"role": role})
 
-    resp = {"success": True, "message": "Registration successful. Please verify your email OTP.", "email": email}
-    if (current_app.config.get("DEBUG") or current_app.config.get("TESTING")) and not current_app.config.get("MAIL_SERVER"):
-        resp["dev_otp"] = otp
-    return jsonify(resp), 201
+    redir = "/mechanic/dashboard" if u.role == "mechanic" else ("/seller/dashboard" if u.role == "seller" else "/dashboard")
+    return jsonify({
+        "success": True,
+        "message": "Account created successfully! Redirecting to your dashboard...",
+        "user": u.to_dict(),
+        "data": {"user": u.to_dict(), "redirect": redir},
+    }), 201
 
 
 @auth_bp.route("/api/verify-otp", methods=["POST"])
@@ -190,8 +207,6 @@ def api_login():
         return jsonify({"success": False, "message": "Invalid email or password"}), 401
     if not u.is_active:
         return jsonify({"success": False, "message": "Account is suspended or inactive"}), 403
-    if not u.is_verified:
-        return jsonify({"success": False, "message": "Please verify your email OTP before logging in", "needs_verification": True}), 403
 
     session.clear()
     session["user_id"] = u.id
@@ -232,15 +247,18 @@ def api_forgot_password():
     email = sanitize(data.get("email", "")).lower()
     u = User.query.filter_by(email=email).first()
     if not u:
-        return jsonify({"success": True, "message": "If an account exists, reset instructions have been sent."})
-    tok = secrets.token_urlsafe(24)
+        return jsonify({"success": True, "message": "If an account exists for that email, a password reset link has been sent."})
+    PasswordResetToken.query.filter_by(user_id=u.id, used=False).update({"used": True})
+    tok = secrets.token_urlsafe(32)
     db.session.add(PasswordResetToken(
         user_id=u.id, token=tok, expires_at=datetime.now(timezone.utc) + timedelta(minutes=30)
     ))
     db.session.commit()
-    send_email(email, "AutoCare Password Reset", f"Reset token: {tok}")
-    resp = {"success": True, "message": "Password reset token generated."}
-    if current_app.config.get("DEBUG") or current_app.config.get("TESTING") or not current_app.config.get("MAIL_SERVER"):
+    reset_url = url_for("pages.reset_password_page", token=tok, _external=True)
+    send_email(email, "AutoCare Express – Reset Your Password", f"Click this link to reset your password (valid 30 mins):\n{reset_url}")
+    resp = {"success": True, "message": "If an account exists for that email, a password reset link has been sent."}
+    if (current_app.config.get("DEBUG") or current_app.config.get("TESTING")) and not current_app.config.get("MAIL_SERVER"):
+        resp["dev_reset_link"] = reset_url
         resp["dev_reset_token"] = tok
     return jsonify(resp)
 
@@ -250,16 +268,19 @@ def api_reset_password():
     data = request.get_json() or {}
     tok = sanitize(data.get("token", ""))
     new_pw = data.get("new_password", "")
+    confirm_pw = data.get("confirm_password", new_pw)
+    if new_pw != confirm_pw:
+        return jsonify({"success": False, "message": "Passwords do not match"}), 400
     if not _validate_strong_password(new_pw):
         return jsonify({"success": False, "message": "Password must be 8+ chars with uppercase, lowercase, number, and special character"}), 400
     rec = PasswordResetToken.query.filter_by(token=tok, used=False).first()
     if not rec or rec.expires_at.replace(tzinfo=timezone.utc) < datetime.now(timezone.utc):
-        return jsonify({"success": False, "message": "Invalid or expired reset token"}), 400
+        return jsonify({"success": False, "message": "Invalid or expired reset link"}), 400
     u = db.session.get(User, rec.user_id)
     u.password_hash = hash_password(new_pw)
-    rec.used = True
+    PasswordResetToken.query.filter_by(user_id=u.id, used=False).update({"used": True})
     db.session.commit()
-    return jsonify({"success": True, "message": "Password updated successfully"})
+    return jsonify({"success": True, "message": "Password updated successfully. Please sign in.", "redirect": "/login"})
 
 
 @auth_bp.route("/api/profile", methods=["GET"])

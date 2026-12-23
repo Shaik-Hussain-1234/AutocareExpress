@@ -100,7 +100,9 @@ def api_vehicle_specs():
     rows = VehicleSpecification.query.order_by(VehicleSpecification.brand, VehicleSpecification.model).all()
     return jsonify({"success": True, "data": [{
         "id": r.id, "brand": r.brand, "model": r.model, "variant": r.variant,
-        "fuel_type": r.fuel_type, "transmission_type": r.transmission_type, "engine_cc": r.engine_cc,
+        "fuel_type": r.fuel_type, "transmission_type": r.transmission_type,
+        "engine_cc": r.engine_cc, "battery_kwh": r.battery_kwh,
+        "year_from": r.year_from, "year_to": r.year_to, "is_ev": bool(r.is_ev),
     } for r in rows]})
 
 

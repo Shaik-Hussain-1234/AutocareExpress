@@ -407,3 +407,20 @@ def test_upgrade_password_and_private_assistant_history(client):
     assert client.get("/api/assistant/history").get_json()["data"] == []
     assert client.delete("/api/assistant/history").status_code == 200
     assert client.get("/api/parts/nearby-offers?q=filter").status_code == 400
+
+
+def test_maps_fallback_and_provider_label(client, monkeypatch):
+    import routes.social as social
+    def quota(*args):
+        raise RuntimeError("Demo quota")
+    sample = {"id": "osm_node_1", "name": "Test garage", "source": "osm",
+              "open_now": None, "rating_avg": None, "distance_km": 2}
+    monkeypatch.setattr(social, "nearby_places", quota)
+    monkeypatch.setattr(social, "nearby_osm_places", lambda *args: [sample])
+    res = client.get("/api/nearby-businesses?lat=17.4&lng=78.4&radius=10")
+    assert res.status_code == 200
+    payload = res.get_json()
+    assert payload["source"] == "OpenStreetMap"
+    assert payload["data"] == [sample]
+    assert "Google Maps unavailable" in payload["notice"]
+    assert client.get("/api/nearby-businesses?lat=99&lng=78.4").status_code == 400

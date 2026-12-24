@@ -48,7 +48,7 @@
   </div>
 
   <section class="ac-card mb-4" aria-labelledby="externalHeading">
-    <div class="d-flex justify-content-between flex-wrap gap-2 align-items-center"><h4 class="fw-bold mb-0" id="externalHeading">Nearby businesses from Google Maps</h4><span class="small text-muted">Google Maps</span></div>
+    <div class="d-flex justify-content-between flex-wrap gap-2 align-items-center"><h4 class="fw-bold mb-0" id="externalHeading">Nearby businesses</h4><span class="small text-muted">Google Maps / OpenStreetMap</span></div>
     <p class="small text-muted mt-2">Call businesses for actual prices. The separate OpenStreetMap below displays registered partners only.</p>
     <div class="row g-2 align-items-end mb-2">
       <div class="col-sm-4"><label class="form-label">Business type</label><select class="form-select" id="externalKind"><option value="repair">Repair garages</option><option value="parts">Spare parts stores</option></select></div>
@@ -176,13 +176,14 @@ async function loadExternalBusinesses() {
   document.getElementById('externalMapsLink').href = googleSearchLink(loc, kind, query);
   box.innerHTML = '';
   if (!loc || loc.lat == null || loc.lng == null) { status.textContent = 'Select or change your service location to find nearby businesses.'; return; }
-  status.textContent = 'Searching nearby Google Maps businesses…';
+  status.textContent = 'Searching nearby businesses…';
   const p = new URLSearchParams({lat:loc.lat,lng:loc.lng,radius:val('gDist') || '10',kind,q:query,sort:val('gSort'),open_now:String(document.getElementById('gOpen').checked)});
   const r = await fetchJSON('/api/nearby-businesses?' + p);
   if (id !== externalRequest) return;
   if (!r.success) { status.textContent = r.message || 'Google Maps unavailable.'; return; }
   externalResults = r.data || [];
-  status.textContent = externalResults.length ? `${externalResults.length} matching listings · Google Maps · straight-line distances` : 'No matching listings in this radius. Expand the search or change the query.';
+  status.textContent = externalResults.length ? `${externalResults.length} matching listings · ${r.source || "External"} · straight-line distances` : 'No matching listings in this radius. Expand the search or change the query.';
+  if(r.notice) status.textContent += ' ' + r.notice;
   box.innerHTML = externalResults.map((g,i) => '<div class="col-md-6 col-xl-4">' + externalBusinessCard(g,i) + '</div>').join('');
   box.querySelectorAll('[data-quote-index]').forEach(btn => btn.addEventListener('click', () => {
     const g = externalResults[Number(btn.dataset.quoteIndex)];

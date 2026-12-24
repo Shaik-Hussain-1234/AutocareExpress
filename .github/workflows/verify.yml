@@ -1,7 +1,7 @@
 name: AutoCare verification
 on:
   push:
-    branches: [autocare-premium-maps-assistant]
+    branches: [autocare-premium-maps-assistant, main]
   pull_request:
     branches: [main]
 permissions:

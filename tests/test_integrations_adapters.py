@@ -50,6 +50,44 @@ class AdapterTests(unittest.TestCase):
             service.nearby_places(17.4, 78.4, 10)
         req.post.assert_not_called()
 
+    def test_geocode_v4_demo_key_in_header_not_url(self):
+        service, req = load_adapter("google_places_service", {"GOOGLE_MAPS_API_KEY": "test"})
+        req.get.return_value.json.return_value = {"results": [{
+            "location": {"latitude": 17.4, "longitude": 78.4},
+            "addressComponents": [
+                {"longText": "Hyderabad", "types": ["locality"]},
+                {"longText": "500001", "types": ["postal_code"]},
+            ]
+        }]}
+        result = service.geocode_address("Hyderabad, India")
+        self.assertEqual(result["city"], "Hyderabad")
+        self.assertEqual(result["pincode"], "500001")
+        self.assertEqual(result["lat"], 17.4)
+        self.assertIn("geocode.googleapis.com/v4/geocode/address/", req.get.call_args.args[0])
+        self.assertNotIn("key", req.get.call_args.kwargs["params"])
+        self.assertEqual(req.get.call_args.kwargs["headers"]["X-Goog-Api-Key"], "test")
+        req.get.return_value.json.return_value = {"results": []}
+        self.assertIsNone(service.geocode_address("Unknown"))
+
+    def test_osm_fallback_uses_actual_businesses_and_does_not_invent_prices(self):
+        service, req = load_adapter("osm_places_service", {})
+        req.post.return_value.json.return_value = {"elements": [
+            {"type": "way", "id": 1, "center": {"lat": 17.405, "lon": 78.4},
+             "tags": {"name": "Example parts", "contact:phone": "+919876543210"}},
+            {"type": "node", "id": 2, "lat": 18, "lon": 78.4, "tags": {"name": "Too far"}},
+            {"type": "node", "id": 3, "lat": 17.4, "lon": 78.4, "tags": {}},
+        ]}
+        results = service.nearby_osm_places(17.4, 78.4, 10, "parts")
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["source"], "osm")
+        self.assertEqual(results[0]["phone"], "+919876543210")
+        self.assertNotIn("price", results[0])
+        self.assertIsNone(results[0]["rating_avg"])
+        self.assertFalse(results[0]["is_registered"])
+        self.assertIn('shop"="car_parts', req.post.call_args.kwargs["data"]["data"])
+        self.assertEqual(service.nearby_osm_places(17.4, 78.4, 10, "parts"), results)
+        req.post.assert_called_once()
+
     def test_sms_normalization(self):
         service, _ = load_adapter("sms_service", {})
         self.assertEqual(service.normalize_indian_mobile("9876543210"), "+919876543210")

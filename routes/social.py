@@ -5,6 +5,7 @@ from extensions import db, limiter
 from models import FavoriteGarage, Garage, Message, Notification, Product, Review, ServiceCatalog, SupportTicket, WarrantyRecord
 from services.geo_service import haversine_km
 from services.google_places_service import geocode_address, nearby_places
+from services.osm_places_service import nearby_osm_places
 
 social_bp = Blueprint("social", __name__)
 
@@ -12,7 +13,8 @@ social_bp = Blueprint("social", __name__)
 @social_bp.route("/api/geocode/address", methods=["POST"])
 @limiter.limit("30 per hour")
 def api_address_geocode():
-    address = str((request.get_json(silent=True) or {}).get("address", "")).strip()
+    data = request.get_json(silent=True)
+    address = str(data.get("address", "")).strip() if isinstance(data, dict) else ""
     if not 3 <= len(address) <= 300:
         return jsonify(success=False, message="Enter a city, area, address or pincode."), 400
     try:
@@ -49,16 +51,25 @@ def api_nearby_businesses():
     query = request.args.get("q", "")[:80].strip()
     if lat is None or lng is None or not (-90 <= lat <= 90 and -180 <= lng <= 180) or not (0 < radius <= 50) or kind not in ("repair", "parts"):
         return jsonify(success=False, message="Valid location, radius (1–50 km) and category required."), 400
+    provider = "Google Maps"
+    notice = ""
     try:
         rows = nearby_places(lat, lng, radius, kind, query)
-        if request.args.get("open_now") == "true":
-            rows = [row for row in rows if row["open_now"] is True]
-        if request.args.get("sort") == "rating":
-            rows.sort(key=lambda row: row.get("rating_avg") or 0, reverse=True)
-        return jsonify(success=True, data=rows, source="Google Maps")
     except Exception:
-        current_app.logger.warning("Google Places search not available.")
-        return jsonify(success=False, message="Live Google Maps listings are unavailable. Try again or open Google Maps."), 503
+        current_app.logger.info("Google Places unavailable; attempting OpenStreetMap.")
+        try:
+            # The fallback finds shops by category, not actual inventory or item availability.
+            rows = nearby_osm_places(lat, lng, radius, kind)
+            provider = "OpenStreetMap"
+            notice = "Google Maps unavailable. Showing OpenStreetMap category matches; confirm items, services and prices directly."
+        except Exception:
+            return jsonify(success=False, message="Nearby listings temporarily unavailable. Open Google Maps to search directly."), 503
+    if request.args.get("open_now") == "true":
+        rows = [row for row in rows if row["open_now"] is True]
+    if request.args.get("sort") == "rating":
+        rows.sort(key=lambda row: row.get("rating_avg") or 0, reverse=True)
+    return jsonify(success=True, data=rows, source=provider, notice=notice)
+
 
 
 @social_bp.route("/api/geocode/reverse", methods=["GET"])

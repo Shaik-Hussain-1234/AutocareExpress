@@ -263,7 +263,7 @@ async function loadNearbyWorkshops() {
   }).join('');
 
   if (ext.length) {
-    html += `<div class="small fw-bold text-muted mt-2">External businesses · ${ext[0].source === 'google' ? 'Google Maps' : 'OpenStreetMap'}</div><p class="small text-muted">Call for a quote. Online booking is only available for AutoCare partners.</p>` + ext.slice(0, 4).map(e => e.source === 'google' ? externalBusinessCard(e) :
+    html += `<div class="small fw-bold text-muted mt-2">External businesses · ${ext[0].source === 'google' ? 'Google Maps' : 'OpenStreetMap'}</div><p class="small text-muted">Call for a quote. Online booking is only available for AutoCare partners.</p>` + ext.slice(0, 4).map(e => ['google','osm'].includes(e.source) && e.attributions ? externalBusinessCard(e) :
       `<div class="p-2 border rounded small"><strong>${esc(e.name)}</strong><div>${esc(e.address)} · ${e.distance_km} km</div><a href="https://www.openstreetmap.org/directions?to=${e.lat},${e.lng}" target="_blank" rel="noopener">Directions</a></div>`).join('');
     html += '<a href="/nearby-mechanics" class="btn btn-sm btn-outline-primary">View all nearby businesses &amp; compare quotations</a>';
   }

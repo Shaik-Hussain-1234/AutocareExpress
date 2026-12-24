@@ -1,4 +1,5 @@
 """Server-side Google Places and Geocoding adapter; no scraped or fabricated prices."""
+from urllib.parse import quote
 import requests
 from flask import current_app
 from services.geo_service import haversine_km
@@ -15,23 +16,28 @@ def geocode_address(address):
     key = current_app.config.get("GOOGLE_MAPS_API_KEY")
     if not key:
         return None
-    response = requests.get("https://maps.googleapis.com/maps/api/geocode/json",
-                            params={"address": address, "region": "in", "key": key}, timeout=6)
+    # V4 supports the no-billing Maps Demo Key. Keep credentials out of URLs and logs.
+    response = requests.get("https://geocode.googleapis.com/v4/geocode/address/" + quote(address, safe=""),
+                            params={"regionCode": "IN"},
+                            headers={"X-Goog-Api-Key": key,
+                                     "X-Goog-FieldMask": "results.location,results.addressComponents,results.formattedAddress"},
+                            timeout=6)
     response.raise_for_status()
-    payload = response.json()
-    if payload.get("status") == "ZERO_RESULTS":
+    results = response.json().get("results", [])
+    if not results:
         return None
-    if payload.get("status") != "OK":
-        raise RuntimeError("Google Geocoding unavailable")
-    result = payload["results"][0]
-    coords = result["geometry"]["location"]
-    components = result.get("address_components", [])
+    result = results[0]
+    coords = result.get("location", {})
+    components = result.get("addressComponents", [])
+    if coords.get("latitude") is None or coords.get("longitude") is None:
+        return None
     def component(kind):
-        return next((item["long_name"] for item in components if kind in item["types"]), "")
-    return {"label": address, "lat": coords["lat"], "lng": coords["lng"],
+        return next((item.get("longText", "") for item in components if kind in item.get("types", [])), "")
+    return {"label": address, "lat": coords["latitude"], "lng": coords["longitude"],
             "city": component("locality") or component("administrative_area_level_2"),
             "pincode": component("postal_code"), "source": "google_geocode",
-            "partial_match": bool(result.get("partial_match"))}
+            "partial_match": False}
+
 
 
 def nearby_places(lat, lng, radius_km, kind="repair", query=""):

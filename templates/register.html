@@ -45,20 +45,20 @@
             <div class="col-md-6">
               <label class="form-label small fw-semibold">Password *</label>
               <div class="input-group">
-                <input type="password" id="password" class="form-control" required oninput="checkPwRules(this.value)">
+                <input type="password" id="password" class="form-control" minlength="6" required oninput="checkPwRules(this.value)">
                 <button type="button" class="btn btn-outline-secondary" onclick="toggleRegPw('password')" aria-label="Toggle Password"><i class="fas fa-eye"></i></button>
               </div>
             </div>
             <div class="col-md-6">
               <label class="form-label small fw-semibold">Confirm Password *</label>
               <div class="input-group">
-                <input type="password" id="confirm_password" class="form-control" required>
+                <input type="password" id="confirm_password" class="form-control" minlength="6" required>
                 <button type="button" class="btn btn-outline-secondary" onclick="toggleRegPw('confirm_password')" aria-label="Toggle Confirm Password"><i class="fas fa-eye"></i></button>
               </div>
             </div>
             <div class="col-12">
               <div class="p-2 rounded border small d-flex flex-wrap gap-3" id="pwChecklist">
-                <span id="pwLen" class="text-muted">8+ chars</span>
+                <span id="pwLen" class="text-muted">6+ chars</span>
                 <span id="pwUp" class="text-muted">1 Uppercase</span>
                 <span id="pwLow" class="text-muted">1 Lowercase</span>
                 <span id="pwNum" class="text-muted">1 Number</span>
@@ -133,11 +133,11 @@ function checkPwRules(pw) {
     const el = document.getElementById(id);
     el.className = ok ? 'text-success fw-semibold' : 'text-muted';
   };
-  set('pwLen', pw.length >= 8);
+  set('pwLen', pw.length >= 6);
   set('pwUp', /[A-Z]/.test(pw));
   set('pwLow', /[a-z]/.test(pw));
   set('pwNum', /[0-9]/.test(pw));
-  set('pwSpec', /[^A-Za-z0-9]/.test(pw));
+  set('pwSpec', /[^A-Za-z0-9\s]/.test(pw));
 }
 
 function selectRole(role, btn) {

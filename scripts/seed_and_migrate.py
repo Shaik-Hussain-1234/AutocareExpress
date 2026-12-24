@@ -40,6 +40,7 @@ def ensure_schema_columns():
     from sqlalchemy import inspect, text
     inspector = inspect(db.engine)
     additions = {
+        "notification_preferences": [("sms_enabled", "BOOLEAN NOT NULL DEFAULT FALSE")],
         "mechanic_profiles": [
             ("razorpay_account_id", "VARCHAR(80)"),
             ("kyc_status", "VARCHAR(30) DEFAULT 'not_started'"),
@@ -50,21 +51,21 @@ def ensure_schema_columns():
             ("lng", "FLOAT"),
             ("opening_time", "VARCHAR(20) DEFAULT '09:00 AM'"),
             ("closing_time", "VARCHAR(20) DEFAULT '08:30 PM'"),
-            ("delivery_available", "BOOLEAN DEFAULT 1"),
-            ("pickup_available", "BOOLEAN DEFAULT 1"),
+            ("delivery_available", "BOOLEAN DEFAULT TRUE"),
+            ("pickup_available", "BOOLEAN DEFAULT TRUE"),
             ("cover_image", "VARCHAR(255)"),
             ("logo_image", "VARCHAR(255)"),
             ("product_categories_json", "TEXT DEFAULT '[]'"),
             ("razorpay_account_id", "VARCHAR(80)"),
             ("kyc_status", "VARCHAR(30) DEFAULT 'not_started'"),
             ("settlement_status", "VARCHAR(30) DEFAULT 'unconnected'"),
-            ("is_demo", "BOOLEAN DEFAULT 0"),
+            ("is_demo", "BOOLEAN DEFAULT FALSE"),
         ],
         "vehicle_specifications": [
             ("battery_kwh", "FLOAT"),
             ("year_from", "INTEGER DEFAULT 2015"),
             ("year_to", "INTEGER DEFAULT 2026"),
-            ("is_ev", "BOOLEAN DEFAULT 0"),
+            ("is_ev", "BOOLEAN DEFAULT FALSE"),
         ],
         "payments": [
             ("merchant_user_id", "INTEGER"),
@@ -73,7 +74,7 @@ def ensure_schema_columns():
             ("settlement_status", "VARCHAR(40) DEFAULT 'pending'"),
         ],
         "services": [
-            ("is_package", "BOOLEAN DEFAULT 0"),
+            ("is_package", "BOOLEAN DEFAULT FALSE"),
             ("inclusions_json", "TEXT DEFAULT '[]'"),
             ("exclusions_json", "TEXT DEFAULT '[]'"),
             ("warranty_info", "VARCHAR(120)"),

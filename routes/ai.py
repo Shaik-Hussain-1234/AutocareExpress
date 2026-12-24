@@ -4,7 +4,7 @@ import secrets
 from decimal import Decimal
 from flask import Blueprint, current_app, jsonify, request, send_file, session
 from auth_utils import log_audit, login_required, sanitize
-from extensions import db
+from extensions import db, limiter
 from models import ChatbotLog, DamageDetectionReport, Garage, MaintenanceRecord, Vehicle
 from services.assistant_service import generate_assistant_reply
 from services.compatibility_engine import recommend_parts_for_components
@@ -228,16 +228,57 @@ def api_download_damage_image(rid):
 
 @ai_bp.route("/api/assistant/chat", methods=["POST"])
 @ai_bp.route("/api/chatbot", methods=["POST"])
+@limiter.limit("40 per minute; 160 per hour")
 def api_assistant_chat():
-    data = request.get_json() or {}
-    message = sanitize(data.get("message", ""))
-    language = sanitize(data.get("language", session.get("lang", "en"))).lower()
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify(success=False, message="Invalid request."), 400
+    message = data.get("message", "")
+    if not isinstance(message, str) or not 1 <= len(message.strip()) <= 1000:
+        return jsonify(success=False, message="Enter a message of 1 to 1000 characters."), 400
+    message = message.strip()
+    language = data.get("language", session.get("lang", "en"))
     if language not in ("en", "hi", "te"):
         language = "en"
-    if not message:
-        return jsonify({"success": False, "message": "Please enter a message"}), 400
     uid = session.get("user_id")
-    res = generate_assistant_reply(message, language=language, user_id=uid)
-    db.session.add(ChatbotLog(user_id=uid, language=language, message=message, response=res["reply"], source=res["source"]))
-    db.session.commit()
-    return jsonify({"success": True, "data": res})
+    vehicle_id = data.get("vehicle_id")
+    if vehicle_id not in (None, ""):
+        try:
+            vehicle_id = int(vehicle_id)
+        except (TypeError, ValueError):
+            return jsonify(success=False, message="Invalid vehicle selection."), 400
+        if not uid or not Vehicle.query.filter_by(id=vehicle_id, user_id=uid, is_active=True).first():
+            return jsonify(success=False, message="Vehicle not found."), 404
+    else:
+        vehicle_id = None
+    res = generate_assistant_reply(message, language=language, user_id=uid,
+                                   role=session.get("role", "customer"), vehicle_id=vehicle_id,
+                                   external_ai=data.get("external_ai") is True)
+    # Guest questions are not persisted. Signed-in history is private and deletable.
+    if uid:
+        db.session.add(ChatbotLog(user_id=uid, language=language, message=message,
+                                 response=res["reply"], source=res["source"]))
+        db.session.commit()
+    return jsonify(success=True, data=res)
+
+
+@ai_bp.route("/api/assistant/history", methods=["GET", "DELETE"])
+@login_required
+@limiter.limit("60 per hour")
+def api_assistant_history():
+    rows = ChatbotLog.query.filter_by(user_id=session["user_id"])
+    if request.method == "DELETE":
+        rows.delete(synchronize_session=False)
+        db.session.commit()
+        return jsonify(success=True)
+    recent = rows.order_by(ChatbotLog.id.desc()).limit(25).all()
+    return jsonify(success=True, data=[{"message": row.message, "reply": row.response,
+        "source": row.source, "language": row.language,
+        "created_at": row.created_at.isoformat() if row.created_at else None} for row in reversed(recent)])
+
+
+@ai_bp.route("/api/assistant/capabilities", methods=["GET"])
+def api_assistant_capabilities():
+    return jsonify(success=True, external_ai_available=bool(
+        current_app.config.get("AI_ASSISTANT_EXTERNAL_ENABLED") and
+        current_app.config.get("GEMINI_API_KEY") and current_app.config.get("GEMINI_MODEL")))

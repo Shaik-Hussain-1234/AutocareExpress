@@ -1,0 +1,40 @@
+<button id="acAssistantLaunch" class="assistant-launch" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="acAssistantPanel">
+  <span class="assistant-launch-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 11.5a7.7 7.7 0 0 1-8 7.5l-5 2v-4.3A7.1 7.1 0 0 1 4 11.5C4 7.4 7.6 4 12 4s8 3.4 8 7.5Z"/><path d="M9 10h.01M15 10h.01M9 13.5c2 1.6 4 1.6 6 0" stroke-linecap="round"/></svg></span>
+  <span>AutoCare Assistant</span>
+</button>
+<section id="acAssistantPanel" class="assistant-panel" role="dialog" aria-modal="false" aria-labelledby="acAssistantTitle" hidden>
+  <header class="assistant-header">
+    <div class="assistant-avatar"><i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i><span>AC</span></div>
+    <div class="assistant-title-wrap">
+      <h2 id="acAssistantTitle">AutoCare Assistant</h2>
+      <span id="acAssistantSubtitle">Vehicle care &amp; support</span>
+    </div>
+    <button id="acAssistantExpand" class="assistant-icon" type="button" aria-label="Expand chat" title="Expand"><span aria-hidden="true">⤢</span></button>
+    <button id="acAssistantClose" class="assistant-icon" type="button" aria-label="Minimise chat" title="Minimise"><span aria-hidden="true">×</span></button>
+  </header>
+  <div class="assistant-controls">
+    <div class="assistant-control-row">
+      <label for="acAssistantLang" class="assistant-sr-only">Language</label>
+      <select id="acAssistantLang" aria-label="Language"><option value="en">English</option><option value="hi">हिन्दी</option><option value="te">తెలుగు</option></select>
+      <label for="acAssistantVehicle" class="assistant-sr-only">Selected vehicle</label>
+      <select id="acAssistantVehicle" aria-label="Select vehicle" hidden><option value="">All my vehicles</option></select>
+    </div>
+    <div class="assistant-toolbar">
+      <button type="button" id="acAssistantNew" class="assistant-text-btn">New chat</button>
+      <button type="button" id="acAssistantHistory" class="assistant-text-btn" hidden>History</button>
+      <button type="button" id="acAssistantClear" class="assistant-text-btn" hidden>Clear history</button>
+    </div>
+  </div>
+  <div id="acAssistantMessages" class="assistant-messages" role="log" aria-live="polite" aria-relevant="additions"></div>
+  <div id="acAssistantSuggestions" class="assistant-suggestions" aria-label="Suggested questions"></div>
+  <form id="acAssistantForm" class="assistant-form">
+    <label for="acAssistantInput" class="assistant-sr-only">Message</label>
+    <div class="assistant-input-row">
+      <textarea id="acAssistantInput" rows="1" maxlength="1000" placeholder="Ask about your vehicle…" required></textarea>
+      <button id="acAssistantVoice" class="assistant-icon assistant-voice" type="button" aria-label="Dictate a message" title="Voice input" hidden><i class="fas fa-microphone"></i><span aria-hidden="true">●</span></button>
+      <button id="acAssistantSend" type="submit" class="assistant-send" aria-label="Send message"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m22 2-7 20-4-9-9-4 20-7ZM11 13 22 2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    </div>
+    <label id="acAssistantExternalRow" class="assistant-external" hidden><input id="acAssistantExternal" type="checkbox"> Optional AI for general questions (shares your message with the configured provider; avoid personal information)</label>
+    <div id="acAssistantStatus" class="assistant-status" role="status">General guidance, not a certified diagnosis.</div>
+  </form>
+</section>

@@ -161,11 +161,11 @@ def api_create_booking():
         slot.booked_count += 1
     db.session.commit()
 
-    notify_user(uid, f"Booking {bcode} submitted for {vehicle_no}.", "booking", "Booking Submitted", "/tracking")
+    notify_user(uid, f"Booking {bcode} submitted to {garage.name} for {b.scheduled_date}, {b.time_slot}. Awaiting mechanic confirmation.", "booking", "Booking Submitted", "/tracking")
     if garage.owner_user_id:
-        notify_user(garage.owner_user_id, f"New booking {bcode} received for {vehicle_no}.", "booking", "New Service Request", "/mechanic/dashboard")
+        notify_user(garage.owner_user_id, f"New booking {bcode}: {b.scheduled_date}, {b.time_slot}. Services: {', '.join(s.name for s in svcs)}. Open your dashboard to accept or reject.", "booking", "New Service Request", "/mechanic/dashboard")
     log_audit("booking_created", "booking", b.id, {"booking_code": bcode})
-    return jsonify({"success": True, "message": f"Booking confirmed! Code: {bcode}", "data": _serialize_booking(b)}), 201
+    return jsonify({"success": True, "message": f"Booking submitted! Code: {bcode}. Awaiting mechanic confirmation.", "data": _serialize_booking(b)}), 201
 
 
 @bookings_bp.route("/api/bookings/my", methods=["GET"])
@@ -215,6 +215,9 @@ def api_reschedule_booking(bid):
     if data.get("time_slot"):
         b.time_slot = sanitize(data["time_slot"])
     db.session.commit()
+    notify_user(b.user_id, f"Booking {b.booking_code} rescheduled to {b.scheduled_date}, {b.time_slot}.", "booking", "Booking Rescheduled", "/tracking")
+    if b.garage and b.garage.owner_user_id:
+        notify_user(b.garage.owner_user_id, f"Booking {b.booking_code} rescheduled to {b.scheduled_date}, {b.time_slot}.", "booking", "Booking Rescheduled", "/mechanic/dashboard")
     return jsonify({"success": True, "message": "Booking rescheduled", "data": _serialize_booking(b)})
 
 
@@ -224,9 +227,14 @@ def api_cancel_booking(bid):
     b = ServiceBooking.query.filter_by(id=bid, user_id=session["user_id"]).first()
     if not b:
         return jsonify({"success": False, "message": "Booking not found"}), 404
+    if b.status == "Cancelled":
+        return jsonify(success=True, message="Booking already cancelled")
     b.status = "Cancelled"
     db.session.add(ServiceStatusHistory(booking_id=b.id, status="Cancelled", notes="Cancelled by customer", updated_by_user_id=session["user_id"]))
     db.session.commit()
+    notify_user(b.user_id, f"Booking {b.booking_code} cancelled.", "booking", "Booking Cancelled", "/tracking")
+    if b.garage and b.garage.owner_user_id:
+        notify_user(b.garage.owner_user_id, f"Booking {b.booking_code} cancelled by customer.", "booking", "Booking Cancelled", "/mechanic/dashboard")
     return jsonify({"success": True, "message": "Booking cancelled"})
 
 
@@ -254,4 +262,6 @@ def api_respond_quotation(qid):
         b.status = "Repair approved"
         db.session.add(ServiceStatusHistory(booking_id=b.id, status="Repair approved", notes="Customer approved quotation", updated_by_user_id=session["user_id"]))
     db.session.commit()
+    if b.garage and b.garage.owner_user_id:
+        notify_user(b.garage.owner_user_id, f"Quotation for {b.booking_code} was {decision}.", "booking", "Quotation Response", "/mechanic/dashboard")
     return jsonify({"success": True, "message": f"Quotation {decision}"})

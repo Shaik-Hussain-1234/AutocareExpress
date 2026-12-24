@@ -4,7 +4,7 @@
 <div class="page-banner">
   <div class="container d-flex flex-wrap justify-content-between align-items-center gap-3">
     <div>
-      <h2 class="fw-bold mb-1">Nearby Registered Mechanics &amp; Service Centres</h2>
+      <h2 class="fw-bold mb-1">Nearby Mechanics, Service Centres &amp; Spare Parts</h2>
       <p class="mb-0 text-secondary" id="nmLocBanner">Confirm your location to sort workshops by distance and availability.</p>
     </div>
     <button class="btn btn-primary" onclick="openLocationModal()"><i class="fas fa-location-crosshairs me-1"></i> Change Location</button>
@@ -24,30 +24,54 @@
       </div>
       <div class="col-md-2">
         <label class="form-label small fw-semibold">Search Radius</label>
-        <select class="form-select" id="gDist" onchange="loadGarages()">
-          <option value="">Any Distance</option>
+        <select class="form-select" id="gDist" onchange="loadGarages();loadExternalBusinesses()">
+          <option value="10">Within 10 km (default)</option>
           <option value="2">Within 2 km</option>
           <option value="5">Within 5 km</option>
-          <option value="10">Within 10 km</option>
           <option value="20">Within 20 km</option>
           <option value="50">Within 50 km</option>
         </select>
       </div>
       <div class="col-md-2">
         <label class="form-label small fw-semibold">Sort By</label>
-        <select class="form-select" id="gSort" onchange="loadGarages()">
+        <select class="form-select" id="gSort" onchange="loadGarages();loadExternalBusinesses()">
           <option value="distance">Nearest First</option>
           <option value="rating">Highest Rated</option>
         </select>
       </div>
       <div class="col-md-3 d-flex flex-wrap gap-3 pb-2">
         <div class="form-check"><input class="form-check-input" type="checkbox" id="gTowing" onchange="loadGarages()"><label class="form-check-label small" for="gTowing">Towing</label></div>
-        <div class="form-check"><input class="form-check-input" type="checkbox" id="gOpen" onchange="loadGarages()"><label class="form-check-label small" for="gOpen">Open Now</label></div>
+        <div class="form-check"><input class="form-check-input" type="checkbox" id="gOpen" onchange="loadGarages();loadExternalBusinesses()"><label class="form-check-label small" for="gOpen">Open Now</label></div>
         <div class="form-check"><input class="form-check-input" type="checkbox" id="gVerified" onchange="loadGarages()"><label class="form-check-label small" for="gVerified">Verified</label></div>
       </div>
     </div>
   </div>
 
+  <section class="ac-card mb-4" aria-labelledby="externalHeading">
+    <div class="d-flex justify-content-between flex-wrap gap-2 align-items-center"><h4 class="fw-bold mb-0" id="externalHeading">Nearby businesses</h4><span class="small text-muted">Google Maps / OpenStreetMap</span></div>
+    <p class="small text-muted mt-2">Call businesses for actual prices. The separate OpenStreetMap below displays registered partners only.</p>
+    <div class="row g-2 align-items-end mb-2">
+      <div class="col-sm-4"><label class="form-label">Business type</label><select class="form-select" id="externalKind"><option value="repair">Repair garages</option><option value="parts">Spare parts stores</option></select></div>
+      <div class="col-sm-6"><label class="form-label">Service or spare part</label><input class="form-control" id="externalQuery" placeholder="General service, air filter, tyres"></div>
+      <div class="col-sm-2"><button type="button" class="btn btn-primary w-100" onclick="loadExternalBusinesses()">Search</button></div>
+    </div>
+    <div id="externalStatus" class="small text-muted" role="status"></div>
+    <div id="externalList" class="row g-2 mt-1"></div>
+    <a id="externalMapsLink" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-secondary mt-2" href="https://www.google.com/maps/">Search on Google Maps</a>
+    <div id="quoteComparison" class="mt-3" hidden><h5>My received quotations</h5><p class="small text-muted">Customer-entered estimates; not verified. Compare equivalent services/parts including tax and extras. Values are kept only while this page is open.</p><div id="quoteRows"></div><button type="button" class="btn btn-sm btn-outline-secondary" onclick="quotes.clear();renderQuotes()">Clear comparison</button></div>
+  </section>
+  <section class="ac-card mb-4" aria-labelledby="publishedOffersTitle">
+    <h4 class="fw-bold" id="publishedOffersTitle">Compare published spare part offers</h4>
+    <p class="small text-muted">Search by part name or OEM number for in-stock listings from registered sellers with known locations. Demo listings are labelled. Confirm fitment, part number, tax and delivery before buying.</p>
+    <form class="row g-2 mb-3" id="nearbyOffersForm">
+      <div class="col-sm"><input id="publishedPartQuery" class="form-control" placeholder="Air filter, OEM number..." minlength="2" maxlength="120" required aria-label="Part name or OEM number"></div>
+      <div class="col-sm-auto"><select id="publishedPartSort" class="form-select" aria-label="Sort part offers"><option value="price">Lowest listed price</option><option value="distance">Nearest seller</option></select></div>
+      <div class="col-sm-auto"><button class="btn btn-primary">Compare offers</button></div>
+    </form>
+    <p id="publishedPartStatus" class="small text-muted" aria-live="polite">Select your service location to search nearby.</p>
+    <div class="table-responsive" id="publishedPartTable"></div>
+  </section>
+  <h4 class="fw-bold mt-4">Registered partner garages</h4>
   <!-- Mobile List/Map Toggle -->
   <ul class="nav nav-pills mb-3 d-lg-none" role="tablist">
     <li class="nav-item"><button class="nav-link active" onclick="switchMobileTab('list', this)">List View</button></li>
@@ -123,7 +147,7 @@ async function loadGarages() {
     return `<div class="ac-card ac-card-hover">
       <div class="d-flex justify-content-between align-items-start mb-1">
         <div>
-          <span class="badge bg-primary bg-opacity-10 text-primary mb-1">Registered AutoCare Partner</span>
+          <span class="badge bg-primary bg-opacity-10 text-primary mb-1">${g.is_demo ? "Demo business" : "Registered AutoCare Partner"}</span>
           <h5 class="fw-bold mb-0">${esc(g.name)} ${g.is_verified ? '<i class="fas fa-check-circle text-primary small" title="Verified Business"></i>' : ''}</h5>
           <small class="text-muted">${esc(g.address)}, ${esc(g.city)}</small>
         </div>
@@ -144,7 +168,67 @@ async function loadGarages() {
   }).join('');
 }
 
-window.addEventListener('ac:location-changed', loadGarages);
-loadGarages();
+let externalResults = [], externalRequest = 0;
+const quotes = new Map();
+async function loadExternalBusinesses() {
+  const id = ++externalRequest, loc = getSavedLocation(), kind = val('externalKind'), query = val('externalQuery');
+  const status = document.getElementById('externalStatus'), box = document.getElementById('externalList');
+  document.getElementById('externalMapsLink').href = googleSearchLink(loc, kind, query);
+  box.innerHTML = '';
+  if (!loc || loc.lat == null || loc.lng == null) { status.textContent = 'Select or change your service location to find nearby businesses.'; return; }
+  status.textContent = 'Searching nearby businesses…';
+  const p = new URLSearchParams({lat:loc.lat,lng:loc.lng,radius:val('gDist') || '10',kind,q:query,sort:val('gSort'),open_now:String(document.getElementById('gOpen').checked)});
+  const r = await fetchJSON('/api/nearby-businesses?' + p);
+  if (id !== externalRequest) return;
+  if (!r.success) { status.textContent = r.message || 'Google Maps unavailable.'; return; }
+  externalResults = r.data || [];
+  status.textContent = externalResults.length ? `${externalResults.length} matching listings · ${r.source || "External"} · straight-line distances` : 'No matching listings in this radius. Expand the search or change the query.';
+  if(r.notice) status.textContent += ' ' + r.notice;
+  box.innerHTML = externalResults.map((g,i) => '<div class="col-md-6 col-xl-4">' + externalBusinessCard(g,i) + '</div>').join('');
+  box.querySelectorAll('[data-quote-index]').forEach(btn => btn.addEventListener('click', () => {
+    const g = externalResults[Number(btn.dataset.quoteIndex)];
+    const amount = prompt('Enter the total quotation received by phone, including tax and extras (₹):');
+    if (amount === null || !amount.trim()) return;
+    const value = Number(amount);
+    if (!Number.isFinite(value) || value <= 0) return toast('Enter a valid positive price.', 'error');
+    const scope = prompt('Describe the exact product/service and inclusions (for comparable quotes):', query || (kind === 'parts' ? 'Spare part' : 'General service'));
+    if (!scope || !scope.trim()) return;
+    quotes.set(g.id, {name:g.name, amount:value, scope:scope.trim()});
+    renderQuotes();
+  }));
+}
+function renderQuotes() {
+  const data = [...quotes.values()];
+  document.getElementById('quoteComparison').hidden = !data.length;
+  document.getElementById('quoteRows').innerHTML = data.map(q => `<div class="d-flex justify-content-between gap-2 border-bottom py-2"><span>${esc(q.name)}<small class="d-block text-muted">${esc(q.scope)}</small></span><strong>${fmtINR(q.amount)}</strong></div>`).join('');
+  const scopes = new Set(data.map(q => q.scope.toLowerCase()));
+  if (data.length > 1 && scopes.size === 1) {
+    const best = data.reduce((a,b) => a.amount <= b.amount ? a : b);
+    document.getElementById('quoteRows').insertAdjacentHTML('beforeend', `<p class="mt-2 text-success fw-semibold">Lowest quoted total: ${esc(best.name)} – ${fmtINR(best.amount)}</p>`);
+  }
+}
+let publishedRequest = 0;
+async function loadPublishedOffers(e) {
+  if(e) e.preventDefault();
+  const token = ++publishedRequest, loc = getSavedLocation(), query = val('publishedPartQuery').trim();
+  const status = document.getElementById('publishedPartStatus'), table = document.getElementById('publishedPartTable');
+  table.innerHTML = '';
+  if (!loc || loc.lat == null || loc.lng == null) { status.textContent = 'Set a service location first.'; return; }
+  if (query.length < 2) { status.textContent = 'Enter a part name or OEM number.'; return; }
+  status.textContent = 'Finding published offers…';
+  const params = new URLSearchParams({q: query, lat:loc.lat, lng:loc.lng, radius:val('gDist') || '10', sort:val('publishedPartSort')});
+  const r = await fetchJSON('/api/parts/nearby-offers?' + params);
+  if(token !== publishedRequest) return;
+  if(!r.success) {status.textContent = r.message || 'Could not load offers.'; return;}
+  status.textContent = r.data.length ? 'Listed prices only · check each product for exact specifications and fitment.' : 'No matching published offers nearby. Contact external shops for quotations above.';
+  if(r.data.length) table.innerHTML = '<table class="table align-middle small"><thead><tr><th>Part / OEM</th><th>Seller / distance</th><th>Listed price</th><th>Stock</th><th></th></tr></thead><tbody>' + r.data.map(p => `<tr><td>${esc(p.name)}<small class="d-block text-muted">${esc(p.brand || '')} · ${esc(p.oem_part_number || 'OEM not specified')}</small></td><td>${esc(p.shop_name)}<small class="d-block text-muted">${Number(p.distance_km).toFixed(1)} km${p.is_demo ? ' · Demo listing' : ''}</small></td><td><strong>${fmtINR(p.selling_price)}</strong></td><td>${Number(p.stock_qty)}</td><td><a class="btn btn-sm btn-outline-primary" href="/product/${Number(p.id)}">View</a></td></tr>`).join('') + '</tbody></table>';
+}
+document.getElementById('nearbyOffersForm').addEventListener('submit',loadPublishedOffers);
+document.getElementById('publishedPartSort').addEventListener('change',loadPublishedOffers);
+window.addEventListener('ac:location-changed',() => {if(val('publishedPartQuery').trim().length >= 2)loadPublishedOffers();});
+document.getElementById('externalKind').addEventListener('change', loadExternalBusinesses);
+document.getElementById('externalQuery').addEventListener('keydown', e => { if(e.key === 'Enter') loadExternalBusinesses(); });
+window.addEventListener('ac:location-changed', () => {loadGarages();loadExternalBusinesses();});
+loadGarages();loadExternalBusinesses();
 </script>
 {% endblock %}

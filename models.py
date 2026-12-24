@@ -8,6 +8,7 @@ import json
 from datetime import datetime, timezone
 from decimal import Decimal
 from extensions import db
+from sqlalchemy import false
 
 
 def utcnow():
@@ -984,6 +985,7 @@ class NotificationPreference(db.Model):
     email_enabled = db.Column(db.Boolean, default=True)
     in_app_enabled = db.Column(db.Boolean, default=True)
     browser_push_enabled = db.Column(db.Boolean, default=False)
+    sms_enabled = db.Column(db.Boolean, default=False, nullable=False, server_default=false())
 
 
 class SupportTicket(db.Model):

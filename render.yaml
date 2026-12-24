@@ -3,7 +3,7 @@ services:
     name: autocare-express
     runtime: python
     plan: free
-    buildCommand: pip install -r requirements.txt
+    buildCommand: pip install -r requirements-local.txt
     startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --timeout 120
     healthCheckPath: /health
     autoDeploy: true
@@ -16,6 +16,8 @@ services:
         generateValue: true
       - key: SESSION_COOKIE_SECURE
         value: "true"
+      - key: GOOGLE_MAPS_API_KEY
+        sync: false
       - key: PAYMENT_MODE
         value: test
       - key: DATABASE_URL

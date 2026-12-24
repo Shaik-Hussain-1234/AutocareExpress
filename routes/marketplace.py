@@ -1,4 +1,5 @@
 from decimal import Decimal
+import math
 from flask import Blueprint, jsonify, request, session
 from auth_utils import login_required, sanitize
 from extensions import db
@@ -30,7 +31,7 @@ def _serialize_product(p: Product, vehicle: Vehicle = None) -> dict:
         "price": float(p.selling_price), "mrp": float(p.mrp or p.selling_price),
         "gst_rate": float(p.gst_rate or 18), "stock_qty": p.stock_quantity,
         "category_name": p.category.name if p.category else "Spare Part",
-        "rating_avg": float(p.rating_avg or 4.5), "is_oem_verified": p.is_oem_verified,
+        "rating_avg": float(p.rating_avg or 4.5), "is_oem_verified": p.is_oem_verified, "is_demo": p.is_demo,
         "warranty_months": p.warranty_months, "delivery_days_est": p.delivery_days_est,
     }
     if vehicle:
@@ -157,6 +158,33 @@ def api_list_parts():
     vehicle = Vehicle.query.filter_by(id=vid, user_id=session.get("user_id")).first() if vid and session.get("user_id") else None
     items = q.offset((page - 1) * per_page).limit(per_page).all()
     return jsonify({"success": True, "data": [_serialize_product(p, vehicle) for p in items], "total": q.count()})
+
+
+@marketplace_bp.route("/api/parts/nearby-offers", methods=["GET"])
+def api_nearby_part_offers():
+    search = sanitize(request.args.get("q", "")).strip()
+    lat, lng = request.args.get("lat", type=float), request.args.get("lng", type=float)
+    radius = request.args.get("radius", 10, type=float)
+    if not 2 <= len(search) <= 120 or lat is None or lng is None or not all(map(math.isfinite, (lat, lng, radius))) or not -90 <= lat <= 90 or not -180 <= lng <= 180 or not 0 < radius <= 100:
+        return jsonify(success=False, message="Enter a part name or OEM number and select a valid location."), 400
+    offers = []
+    rows = (db.session.query(Product, SellerProfile)
+            .join(SellerProfile, Product.seller_id == SellerProfile.user_id)
+            .filter(Product.is_active.is_(True), Product.stock_quantity > 0,
+                    SellerProfile.lat.isnot(None), SellerProfile.lng.isnot(None),
+                    (Product.name.ilike(f"%{search}%")) | (Product.oem_part_number.ilike(f"%{search}%")) | (Product.brand.ilike(f"%{search}%")))
+            .all())
+    for product, shop in rows:
+        distance = haversine_km(lat, lng, shop.lat, shop.lng)
+        if distance > radius:
+            continue
+        offers.append({"id": product.id, "name": product.name, "brand": product.brand,
+                       "oem_part_number": product.oem_part_number, "shop_name": shop.store_name,
+                       "distance_km": round(distance, 2), "selling_price": float(product.selling_price),
+                       "stock_qty": product.stock_quantity, "is_demo": bool(product.is_demo or shop.is_demo)})
+    sort = request.args.get("sort", "price")
+    offers.sort(key=lambda row: (row["distance_km"], row["selling_price"]) if sort == "distance" else (row["selling_price"], row["distance_km"]))
+    return jsonify(success=True, data=offers[:50])
 
 
 @marketplace_bp.route("/api/parts/<int:pid>", methods=["GET"])

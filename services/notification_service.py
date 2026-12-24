@@ -1,26 +1,37 @@
 from datetime import datetime, timedelta, timezone
+import re
+from flask import current_app
 from extensions import db
 from models import Notification, NotificationPreference, User, Vehicle
 from services.email_service import send_email
+from services.sms_service import send_sms
 
 
-def notify_user(user_id: int, message: str, category: str = "system", title: str = "AutoCare Update", link_url: str = None):
+def notify_user(user_id: int, message: str, category: str = "system", title: str = "AutoCare Update", link_url: str = None, external: bool = True):
     if not user_id:
         return None
-    n = Notification(
-        user_id=user_id,
-        title=title,
-        message=message,
-        category=category,
-        link_url=link_url,
-    )
+    n = Notification(user_id=user_id, title=title, message=message, category=category, link_url=link_url)
     db.session.add(n)
+    db.session.commit()  # Persist in-app before optional provider calls.
+    if not external:
+        return n
     pref = NotificationPreference.query.filter_by(user_id=user_id).first()
-    if pref and pref.email_enabled:
-        u = db.session.get(User, user_id)
-        if u and u.email:
-            send_email(u.email, f"AutoCare Express: {title}", message)
-    db.session.commit()
+    u = db.session.get(User, user_id)
+    if not u:
+        return n
+    base = current_app.config.get("PUBLIC_BASE_URL", "")
+    url = base + link_url if base.startswith("https://") and link_url and link_url.startswith("/") and not link_url.startswith("//") else ""
+    if (pref is None or pref.email_enabled) and u.email:
+        body = f"Hello {u.name},\n\n{message}" + (f"\n\nView details: {url}" if url else "") + "\n\nAutoCare Express"
+        if not send_email(u.email, f"AutoCare Express: {title}", body):
+            current_app.logger.info("Email not submitted for notification %s", n.id)
+    if pref and pref.sms_enabled and u.phone and category in ("booking", "order", "payment", "towing"):
+        # SMS is intentionally brief; authenticated dashboard holds private details.
+        reference = re.search(r"\b(?:BK|ORD|TW)-[A-Z0-9]+\b", message, flags=re.I)
+        identifier = f" ({reference.group(0)})" if reference else ""
+        sms = f"AutoCare Express: {title}{identifier}. Sign in to view details."
+        if not send_sms(u.phone, sms):
+            current_app.logger.info("SMS not submitted for notification %s", n.id)
     return n
 
 

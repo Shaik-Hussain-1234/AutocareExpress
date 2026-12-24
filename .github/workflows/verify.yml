@@ -1,0 +1,33 @@
+name: AutoCare verification
+on:
+  push:
+    branches: [autocare-premium-maps-assistant]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FLASK_ENV: testing
+      SECRET_KEY: ci-only-not-for-production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r requirements-local.txt
+      - run: python -m unittest tests.test_integrations_adapters tests.test_assistant_offline -v
+      - run: python -m pytest tests/test_app.py -q
+      - name: Check local Flask startup
+        env:
+          FLASK_ENV: development
+          DATABASE_URL: sqlite:////tmp/autocare-smoke.db
+        run: |
+          python app.py > /tmp/autocare-server.log 2>&1 &
+          PID=$!
+          trap 'kill "$PID" || true; cat /tmp/autocare-server.log' EXIT
+          curl --retry 40 --retry-connrefused --retry-delay 1 --fail http://127.0.0.1:5000/health
+          curl --fail http://127.0.0.1:5000/ -o /tmp/home.html

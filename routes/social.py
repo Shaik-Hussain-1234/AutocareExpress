@@ -1,11 +1,64 @@
 import requests
-from flask import Blueprint, jsonify, request, session
+from flask import Blueprint, current_app, jsonify, request, session
 from auth_utils import login_required, sanitize
-from extensions import db
+from extensions import db, limiter
 from models import FavoriteGarage, Garage, Message, Notification, Product, Review, ServiceCatalog, SupportTicket, WarrantyRecord
 from services.geo_service import haversine_km
+from services.google_places_service import geocode_address, nearby_places
 
 social_bp = Blueprint("social", __name__)
+
+
+@social_bp.route("/api/geocode/address", methods=["POST"])
+@limiter.limit("30 per hour")
+def api_address_geocode():
+    address = str((request.get_json(silent=True) or {}).get("address", "")).strip()
+    if not 3 <= len(address) <= 300:
+        return jsonify(success=False, message="Enter a city, area, address or pincode."), 400
+    try:
+        result = geocode_address(address)
+        if result and not result.get("partial_match"):
+            return jsonify(success=True, data=result)
+    except Exception:
+        current_app.logger.warning("Google address geocoding unavailable.")
+    # Existing OpenStreetMap provider; geocode only after explicit submission.
+    try:
+        response = requests.get("https://nominatim.openstreetmap.org/search",
+            params={"q": address, "format": "jsonv2", "countrycodes": "in", "limit": 1, "addressdetails": 1},
+            headers={"User-Agent": "AutoCareExpress/2.0"}, timeout=6)
+        response.raise_for_status()
+        rows = response.json()
+        if rows:
+            row = rows[0]
+            addr = row.get("address", {})
+            return jsonify(success=True, data={"label": address, "lat": float(row["lat"]),
+                "lng": float(row["lon"]), "city": addr.get("city") or addr.get("town") or "",
+                "pincode": addr.get("postcode", ""), "source": "osm_geocode"})
+    except Exception:
+        current_app.logger.warning("OSM address geocoding unavailable.")
+    return jsonify(success=False, message="Address could not be located. Add city and pincode, or use GPS."), 422
+
+
+@social_bp.route("/api/nearby-businesses", methods=["GET"])
+@limiter.limit("60 per hour")
+def api_nearby_businesses():
+    lat = request.args.get("lat", type=float)
+    lng = request.args.get("lng", type=float)
+    radius = request.args.get("radius", 10, type=float)
+    kind = request.args.get("kind", "repair")
+    query = request.args.get("q", "")[:80].strip()
+    if lat is None or lng is None or not (-90 <= lat <= 90 and -180 <= lng <= 180) or not (0 < radius <= 50) or kind not in ("repair", "parts"):
+        return jsonify(success=False, message="Valid location, radius (1–50 km) and category required."), 400
+    try:
+        rows = nearby_places(lat, lng, radius, kind, query)
+        if request.args.get("open_now") == "true":
+            rows = [row for row in rows if row["open_now"] is True]
+        if request.args.get("sort") == "rating":
+            rows.sort(key=lambda row: row.get("rating_avg") or 0, reverse=True)
+        return jsonify(success=True, data=rows, source="Google Maps")
+    except Exception:
+        current_app.logger.warning("Google Places search not available.")
+        return jsonify(success=False, message="Live Google Maps listings are unavailable. Try again or open Google Maps."), 503
 
 
 @social_bp.route("/api/geocode/reverse", methods=["GET"])
@@ -68,6 +121,8 @@ def api_list_garages():
         if verified_only and not g.is_verified:
             continue
         if min_rating is not None and float(g.rating_avg or 0) < min_rating:
+            continue
+        if lat is not None and lng is not None and (g.lat is None or g.lng is None) and max_dist is not None:
             continue
         if lat is not None and lng is not None and g.lat is not None and g.lng is not None:
             dist = haversine_km(lat, lng, g.lat, g.lng)
@@ -143,7 +198,7 @@ def api_favorite_garage(gid):
 @login_required
 def api_notifications():
     rows = Notification.query.filter_by(user_id=session["user_id"]).order_by(Notification.created_at.desc()).limit(25).all()
-    unread = sum(1 for n in rows if not n.is_read)
+    unread = Notification.query.filter_by(user_id=session["user_id"], is_read=False).count()
     return jsonify({"success": True, "unread_count": unread, "data": [{"id": n.id, "title": n.title, "message": n.message, "is_read": n.is_read, "link_url": n.link_url} for n in rows]})
 
 

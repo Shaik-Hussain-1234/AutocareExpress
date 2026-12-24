@@ -387,3 +387,23 @@ def test_titanium_packages_checkout_context_and_safety_assessment(client, app):
     dmg_pdf = client.get(f"/api/damage/reports/{d_json['id']}/pdf")
     assert dmg_pdf.status_code == 200
     assert dmg_pdf.mimetype == "application/pdf"
+
+
+def test_upgrade_password_and_private_assistant_history(client):
+    assert client.get("/").status_code == 200
+    as_guest = client.post("/api/assistant/chat", json={"message": "my booking"})
+    assert as_guest.get_json()["data"]["source"] == "account_required"
+    assert client.get("/api/assistant/history").status_code == 401
+    assert client.post("/api/assistant/chat", json={"message": "x" * 1001}).status_code == 400
+    for i, password in enumerate(["Ab1@x", "abcdef", "Abcdef", "Abcde1", "abc1@x", "ABC1@X"]):
+        invalid = client.post("/api/register", json={"name": "Invalid", "email": f"invalid{i}@example.com", "phone": "9876500998", "password": password, "role": "customer"})
+        assert invalid.status_code == 400
+    _register_and_login(client, "Six Character", "six@example.com", "9876500999", "Ab1@xy")
+    assert client.post("/api/assistant/chat", json={"message": "my booking"}).get_json()["data"]["source"] == "account_database"
+    history = client.get("/api/assistant/history").get_json()["data"]
+    assert len(history) == 1 and history[0]["message"] == "my booking"
+    client.post("/api/logout")
+    _register_and_login(client, "Second User", "second@example.com", "9876500997", "Cd2#xy")
+    assert client.get("/api/assistant/history").get_json()["data"] == []
+    assert client.delete("/api/assistant/history").status_code == 200
+    assert client.get("/api/parts/nearby-offers?q=filter").status_code == 400

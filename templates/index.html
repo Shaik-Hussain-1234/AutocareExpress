@@ -1,208 +1,117 @@
 {% extends "base.html" %}
-{% block title %}AutoCare Express – Your Car Deserves More Than a Service{% endblock %}
-{% block body_class %}is-home{% endblock %}
+{% block title %}AutoCare Express – Intelligent Care. Effortless Mobility.{% endblock %}
+{% block body_class %}is-home premium-home{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/premium-home.css') }}">{% endblock %}
 {% block content %}
-
-<!-- B. CINEMATIC HERO SECTION -->
-<section class="ac-hero">
-  <div class="container">
-    <div class="row align-items-center g-5">
-      <div class="col-lg-6">
-        <div class="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill border border-secondary border-opacity-50 small text-warning mb-3">
-          AutoCare Express — Titanium Edition
-        </div>
-        <h1 class="ac-hero-title">Complete Car Care.<br>Without Compromise.</h1>
-        <p class="ac-hero-sub">
-          Intelligent diagnostics, expert servicing, genuine spare parts and dependable roadside assistance — all in one place.
-        </p>
-        <div class="d-flex flex-wrap gap-3">
-          <a href="/booking" class="btn btn-primary px-4"><i data-lucide="calendar-check" style="width:18px;height:18px"></i> Book a Service</a>
-          <a href="/diagnostics" class="btn btn-outline-light px-4"><i data-lucide="activity" style="width:18px;height:18px"></i> Check Vehicle Health</a>
-          <a href="/parts" class="btn btn-outline-warning px-4"><i data-lucide="shopping-bag" style="width:18px;height:18px"></i> Shop Spare Parts</a>
-        </div>
+<section class="premium-hero">
+  <div class="premium-hero-photo"><img src="/static/images/premium-hero.webp" alt="Graphite performance sedan in a modern service studio" fetchpriority="high" width="1600" height="900"></div>
+  <div class="premium-hero-inner container">
+    <div class="premium-hero-copy">
+      <p class="premium-eyebrow"><span></span> Intelligent vehicle care</p>
+      <h1>Intelligent Care.<br><em>Effortless Mobility.</em></h1>
+      <p class="premium-hero-description">Expert servicing, personalised diagnostics and the right spare parts. One intelligent platform for every journey.</p>
+      <div class="premium-hero-buttons">
+        <a href="/booking" class="btn btn-primary premium-btn"><i class="fas fa-calendar-check"></i> Book a service <span aria-hidden="true">↗</span></a>
+        <a href="/diagnostics" class="btn premium-glass-btn"><i class="fas fa-car"></i> Check vehicle health</a>
       </div>
-      <div class="col-lg-6 text-center">
-        <img src="/static/images/hero-car.svg" alt="AutoCare Express Intelligent Vehicle Diagnostics" class="img-fluid rounded-4 shadow-lg">
-      </div>
+      <button type="button" class="premium-chat-cta" onclick="openAutoCareAssistant()"><i class="fas fa-wand-magic-sparkles"></i> Ask AutoCare Assistant <span aria-hidden="true">→</span></button>
     </div>
   </div>
+  <div class="premium-hero-caption">Care for the road ahead.</div>
 </section>
-
-<!-- C. INTELLIGENT QUICK BOOKING PANEL -->
-<section class="py-4" style="margin-top:-36px;position:relative;z-index:5">
+<section class="premium-quick-wrap">
   <div class="container">
-    <div class="ac-card shadow-lg">
-      <form onsubmit="submitQuickFind(event)" class="row g-3 align-items-end">
-        <div class="col-md-3">
-          <label class="form-label small fw-semibold">Service Location</label>
-          <div class="input-group">
-            <input class="form-control" id="qbLocation" placeholder="Select or detect location" readonly onclick="openLocationModal()" style="cursor:pointer">
-            <button type="button" class="btn btn-outline-primary" onclick="openLocationModal()" title="Detect Location"><i class="fas fa-location-crosshairs"></i></button>
-          </div>
-        </div>
-        <div class="col-md-3">
-          <label class="form-label small fw-semibold">Select Vehicle</label>
-          <select class="form-select" id="qbVehicle"><option value="">All / Enter at Booking</option></select>
-        </div>
-        <div class="col-md-2">
-          <label class="form-label small fw-semibold">Select Service</label>
-          <select class="form-select" id="qbService"><option value="">Any Service</option></select>
-        </div>
-        <div class="col-md-2">
-          <label class="form-label small fw-semibold">Preferred Date</label>
-          <input type="date" class="form-control" id="qbDate">
-        </div>
-        <div class="col-md-2">
-          <button type="submit" class="btn btn-primary w-100">Find Mechanics</button>
-        </div>
+    <div class="premium-quick-box">
+      <div class="premium-quick-title"><div><h2>Find your next service</h2><p>Choose your vehicle and a location to get started.</p></div><a href="/nearby-mechanics" class="premium-link">Explore nearby garages <span aria-hidden="true">↗</span></a></div>
+      <form onsubmit="submitQuickFind(event)" class="premium-quick-form">
+        <div><label for="qbLocation">Service location</label><div class="premium-location-field"><input class="form-control" id="qbLocation" placeholder="Select location" readonly onclick="openLocationModal()"><button type="button" aria-label="Detect location" onclick="openLocationModal()"><i class="fas fa-location-crosshairs"></i></button></div></div>
+        <div><label for="qbVehicle">Your vehicle</label><select class="form-select" id="qbVehicle"><option value="">Select at booking</option></select></div>
+        <div><label for="qbService">Service</label><select class="form-select" id="qbService"><option value="">Any service</option></select></div>
+        <div><label for="qbDate">Preferred date</label><input type="date" class="form-control" id="qbDate"></div>
+        <button type="submit" class="btn btn-primary premium-find-btn">Find a workshop <span aria-hidden="true">→</span></button>
       </form>
     </div>
   </div>
 </section>
 
-<!-- D. EXPLORE SERVICES (15 CATEGORIES) -->
-<section class="py-5">
+<section class="premium-section premium-services">
   <div class="container">
-    <div class="d-flex flex-wrap justify-content-between align-items-end mb-4 gap-2">
-      <div>
-        <h2 class="fw-bold mb-1">Explore Automotive Services</h2>
-        <p class="text-muted mb-0">Transparent INR pricing, digital job cards, and customer-approved quotations.</p>
-      </div>
-      <a href="/booking" class="btn btn-outline-primary btn-sm">Open Step-by-Step Booking</a>
-    </div>
-    <div class="row g-3" id="homeServicesGrid"></div>
+    <div class="premium-heading"><div><p class="premium-eyebrow dark">Service &amp; maintenance</p><h2>Care for every part of your vehicle.</h2></div><a href="/booking" class="premium-link">All automotive services <span aria-hidden="true">↗</span></a></div>
+    <div class="premium-service-grid" id="homeServicesGrid"><div class="premium-loading">Loading service catalogue…</div></div>
   </div>
 </section>
 
-<!-- E. DARK AI VEHICLE INTELLIGENCE SECTION -->
-<section class="ac-dark-section">
-  <div class="container">
-    <div class="row align-items-center g-5">
-      <div class="col-lg-5">
-        <span class="badge bg-primary mb-2">AI Vehicle Intelligence</span>
-        <h2 class="fw-bold mb-3">Predictive Maintenance &amp; Computer Vision Diagnostics</h2>
-        <p class="text-secondary mb-4">Click any vehicle subsystem to inspect how AutoCare Express evaluates maintenance risk, repair cost ranges, and exterior damage.</p>
-        <div class="d-grid gap-2" id="aiHotspots">
-          <div class="ai-hotspot active" onclick="selectAiHotspot('engine', this)"><strong>Engine &amp; Oil Health</strong><div class="small text-secondary">Schedule + ML risk classification from mileage &amp; service logs</div></div>
-          <div class="ai-hotspot" onclick="selectAiHotspot('brakes', this)"><strong>Brake System &amp; Tyres</strong><div class="small text-secondary">Pad/rotor interval tracking &amp; verified replacement parts</div></div>
-          <div class="ai-hotspot" onclick="selectAiHotspot('damage', this)"><strong>YOLOv8 + OpenCV Exterior Damage</strong><div class="small text-secondary">Photo inspection with honest uncertainty flagging</div></div>
-          <div class="ai-hotspot" onclick="selectAiHotspot('battery', this)"><strong>Battery &amp; Electrical</strong><div class="small text-secondary">Age-based load test reminders &amp; warranty tracking</div></div>
-        </div>
+<section class="premium-intelligence">
+  <div class="container premium-intelligence-layout">
+    <div class="premium-intelligence-copy">
+      <p class="premium-eyebrow"><span></span> AutoCare intelligence</p>
+      <h2>Know your vehicle.<br>Stay ahead of repairs.</h2>
+      <p>Use maintenance records and exterior photographs to understand what needs attention. AI assessments flag uncertainty and are not a substitute for an inspection.</p>
+      <div class="premium-intelligence-tabs" id="aiHotspots">
+        <button type="button" class="ai-hotspot active" data-nm="engine" onclick="selectAiHotspot('engine',this)"><strong>Engine &amp; oil health</strong><span>Schedule and maintenance guidance</span></button>
+        <button type="button" class="ai-hotspot" data-nm="brakes" onclick="selectAiHotspot('brakes',this)"><strong>Brakes &amp; tyres</strong><span>Inspection and replacement planning</span></button>
+        <button type="button" class="ai-hotspot" data-nm="damage" onclick="selectAiHotspot('damage',this)"><strong>Exterior damage assessment</strong><span>OpenCV and configured YOLO model</span></button>
+        <button type="button" class="ai-hotspot" data-nm="battery" onclick="selectAiHotspot('battery',this)"><strong>Battery &amp; electrical</strong><span>Service history and reminders</span></button>
       </div>
-      <div class="col-lg-7">
-        <div class="p-4 rounded-4 border border-secondary border-opacity-25" style="background:rgba(24,34,48,0.7)">
-          <div class="d-flex justify-content-between align-items-center mb-3">
-            <h5 class="fw-bold mb-0 text-info" id="aiSpotlightTitle">Engine &amp; Oil Health Intelligence</h5>
-            <span class="badge bg-success">Evidence-Based</span>
-          </div>
-          <p class="text-light opacity-75 mb-4" id="aiSpotlightDesc">Combines manufacturer 10,000 km / 365-day service intervals with Random Forest &amp; Gradient Boosting models to highlight upcoming maintenance before breakdowns occur.</p>
-          <div class="row g-3 mb-4">
-            <div class="col-sm-4"><div class="p-3 rounded border border-secondary border-opacity-25"><small class="text-secondary d-block">Assessment Source</small><strong id="aiSpotlightSrc">Service Logs + ML</strong></div></div>
-            <div class="col-sm-4"><div class="p-3 rounded border border-secondary border-opacity-25"><small class="text-secondary d-block">Indicative Cost</small><strong id="aiSpotlightCost">₹900 – ₹3,500</strong></div></div>
-            <div class="col-sm-4"><div class="p-3 rounded border border-secondary border-opacity-25"><small class="text-secondary d-block">Output</small><strong>0–100 Health Score</strong></div></div>
-          </div>
-          <div class="d-flex flex-wrap gap-2">
-            <a href="/diagnostics" class="btn btn-primary">Launch AI Diagnostics</a>
-            <a href="/garage" class="btn btn-outline-light">View My Garage Health</a>
-          </div>
-        </div>
+    </div>
+    <div class="premium-diagnostic-card">
+      <div class="premium-diagnostic-top"><span class="premium-diagnostic-icon"><i class="fas fa-wave-square"></i></span><div><span class="premium-eyebrow">Assessment overview</span><h3 id="aiSpotlightTitle">Engine &amp; oil health</h3></div></div>
+      <p id="aiSpotlightDesc">Compare your mileage and maintenance records against service intervals to identify upcoming checks and service recommendations.</p>
+      <div class="premium-detail-grid">
+        <div><small>Assessment source</small><strong id="aiSpotlightSrc">Service records &amp; ML</strong></div>
+        <div><small>Repair price</small><strong id="aiSpotlightCost">Service quote required</strong></div>
       </div>
+      <div class="premium-diagnostic-note"><i class="fas fa-shield-check"></i><span>Software-only assessment. No live sensor readings or safety certification.</span></div>
+      <a href="/diagnostics" class="btn btn-primary premium-btn">Open diagnostics <span aria-hidden="true">→</span></a>
+      <button class="premium-link premium-light-link" type="button" onclick="openAutoCareAssistant()">Ask the assistant ↗</button>
     </div>
   </div>
 </section>
 
-<!-- F. NEARBY REGISTERED SERVICE CENTRES -->
-<section class="py-5">
+<section class="premium-section" id="nearbySection">
   <div class="container">
-    <div class="d-flex flex-wrap justify-content-between align-items-end mb-4 gap-2">
-      <div>
-        <h2 class="fw-bold mb-1">Nearby Registered Service Centres</h2>
-        <p class="text-muted mb-0" id="homeGaragesSub">Showing registered AutoCare Express workshops. Set your location for distance sorting.</p>
-      </div>
-      <a href="/nearby-mechanics" class="btn btn-outline-primary btn-sm">Open Interactive Map</a>
-    </div>
-    <div class="row g-4" id="homeGaragesGrid"></div>
+    <div class="premium-heading"><div><p class="premium-eyebrow dark">Find local care</p><h2>Better choices, closer to you.</h2><p id="homeGaragesSub">Set your service location to find and contact nearby workshops and compare actual quotations.</p></div><a href="/nearby-mechanics" class="btn btn-outline-primary premium-btn">Find nearby businesses ↗</a></div>
+    <div class="premium-nearby-controls" id="homeGoogleControls" hidden><span>External businesses · Google Maps</span><select class="form-select form-select-sm" id="homeBusinessKind" aria-label="Nearby business type" onchange="loadHomeExternal()"><option value="repair">Repair garages</option><option value="parts">Spare parts stores</option></select></div>
+    <div id="homeExternalStatus" class="small text-muted mb-2"></div>
+    <div class="premium-garage-grid" id="homeExternalGrid"></div>
+    <h3 class="premium-minor-heading">AutoCare partner workshops</h3>
+    <div class="premium-garage-grid" id="homeGaragesGrid"><div class="premium-loading">Loading partner workshops…</div></div>
   </div>
 </section>
 
-<!-- G. SPARE PARTS MARKETPLACE PREVIEW -->
-<section class="py-5 border-top border-bottom" style="background:var(--ac-white)">
+<section class="premium-section premium-marketplace">
   <div class="container">
-    <div class="d-flex flex-wrap justify-content-between align-items-end mb-4 gap-2">
-      <div>
-        <h2 class="fw-bold mb-1">Genuine Spare Parts Marketplace</h2>
-        <p class="text-muted mb-0">Vehicle-compatibility checked parts with category-wise GST and shipment tracking.</p>
-      </div>
-      <a href="/parts" class="btn btn-outline-primary btn-sm">Browse All Parts</a>
-    </div>
-    <div class="row g-4" id="homePartsGrid"></div>
+    <div class="premium-heading"><div><p class="premium-eyebrow dark">Spare parts marketplace</p><h2>Find the right fit.</h2><p>Explore available listings. Check your exact vehicle compatibility and final delivery charges on the product page.</p></div><a href="/parts" class="premium-link">Explore spare parts <span aria-hidden="true">↗</span></a></div>
+    <div class="premium-product-grid" id="homePartsGrid"><div class="premium-loading">Loading spare parts…</div></div>
   </div>
 </section>
 
-<!-- H. EMERGENCY ROADSIDE ASSISTANCE -->
-<section class="py-5" style="background:linear-gradient(135deg,#450a0a,#991b1b);color:#fff">
-  <div class="container">
-    <div class="row align-items-center g-4">
-      <div class="col-lg-7">
-        <span class="badge bg-light text-danger mb-2">24&times;7 Roadside Rescue</span>
-        <h2 class="fw-bold mb-2">Stranded on the Road? Request Verified Towing.</h2>
-        <p class="opacity-75 mb-3">Immediate dispatch to nearby towing-enabled workshops with live milestone tracking and linked garage repair booking.</p>
-        <div class="d-flex flex-wrap gap-2">
-          <a href="/roadside?type=breakdown" class="btn btn-light text-danger fw-bold">Request Towing</a>
-          <a href="/roadside?type=flat_tyre" class="btn btn-outline-light">Flat Tyre</a>
-          <a href="/roadside?type=battery_failure" class="btn btn-outline-light">Dead Battery</a>
-          <a href="/roadside?type=accident" class="btn btn-outline-light">Accident Assistance</a>
-        </div>
-      </div>
-      <div class="col-lg-5">
-        <div class="p-4 rounded-4 border border-light border-opacity-25" style="background:rgba(0,0,0,0.25)">
-          <h6 class="fw-bold mb-2">Emergency Safety Notice</h6>
-          <p class="small opacity-75 mb-0">In case of serious accidents, injuries, or immediate danger, always contact national emergency responders (<strong>112</strong> / Ambulance <strong>108</strong>) first.</p>
-        </div>
-      </div>
-    </div>
-  </div>
+<section class="premium-section premium-roadside-section">
+  <div class="container"><div class="premium-roadside">
+    <div><span class="premium-roadside-label"><i class="fas fa-life-ring"></i> Roadside assistance</span><h2>When the unexpected happens.</h2><p>Request help for breakdowns, flat tyres, battery problems or towing. Provider acceptance is required before assistance is confirmed.</p></div>
+    <div class="premium-roadside-actions"><a href="/roadside" class="btn premium-sos">Request roadside help <span aria-hidden="true">→</span></a><small>In immediate danger, contact emergency responders first.</small></div>
+  </div></div>
 </section>
 
-<!-- I. HOW IT WORKS, REVIEWS, FAQ & POLICIES -->
-<section class="py-5">
+<section class="premium-section premium-how">
   <div class="container">
-    <div class="row g-5">
-      <div class="col-lg-6">
-        <h3 class="fw-bold mb-3">How AutoCare Express Works</h3>
-        <div class="d-grid gap-3">
-          <div class="ac-card"><strong>1. Set Location &amp; Vehicle</strong><div class="small text-muted">Confirm your location and select a vehicle from My Garage.</div></div>
-          <div class="ac-card"><strong>2. Diagnose &amp; Book</strong><div class="small text-muted">Review predictive health or book a slot with a verified mechanic.</div></div>
-          <div class="ac-card"><strong>3. Approve Quotation &amp; Track</strong><div class="small text-muted">Inspect digital job cards, approve repair quotes, and download QR-verified PDF invoices.</div></div>
-        </div>
-      </div>
-      <div class="col-lg-6">
-        <h3 class="fw-bold mb-3">Verified Customer Reviews</h3>
-        <div id="homeReviewsList" class="d-grid gap-3"></div>
-      </div>
+    <div class="premium-heading"><div><p class="premium-eyebrow dark">How it works</p><h2>From enquiry to the road again.</h2></div></div>
+    <div class="premium-how-grid">
+      <div><i class="fas fa-location-dot"></i><h3>Discover</h3><p>Set a location, find garages or sellers, and compare real quotes before you travel.</p></div>
+      <div><i class="fas fa-calendar-check"></i><h3>Book</h3><p>Select a service and appointment at an AutoCare partner, then wait for confirmation.</p></div>
+      <div><i class="fas fa-list-check"></i><h3>Track &amp; approve</h3><p>Review the job card, approve quotations, track service progress and access invoices.</p></div>
     </div>
-
-    <hr class="my-5">
-
-    <div class="row g-4" id="policySection">
-      <div class="col-lg-6">
-        <h4 class="fw-bold mb-3">Frequently Asked Questions</h4>
-        <div class="accordion" id="faqAcc">
-          <div class="accordion-item"><h2 class="accordion-header"><button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#f1">How does AutoCare verify spare part compatibility?</button></h2><div id="f1" class="accordion-collapse collapse show" data-bs-parent="#faqAcc"><div class="accordion-body small">Parts are matched against manufacturer, model, variant, year, fuel type, and OEM part numbers stored in our compatibility catalogue.</div></div></div>
-          <div class="accordion-item"><h2 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#f2">Can a mechanic add extra repair charges without approval?</button></h2><div id="f2" class="accordion-collapse collapse" data-bs-parent="#faqAcc"><div class="accordion-body small">No. Every itemised repair quotation requires explicit customer approval before work proceeds.</div></div></div>
-          <div class="accordion-item"><h2 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#f3">Does the app work without granting GPS location?</button></h2><div id="f3" class="accordion-collapse collapse" data-bs-parent="#faqAcc"><div class="accordion-body small">Yes. You can manually enter your city, area, or pincode anytime.</div></div></div>
-        </div>
-      </div>
-      <div class="col-lg-6">
-        <h4 class="fw-bold mb-3">Policies &amp; Support</h4>
-        <div class="ac-card small d-grid gap-2">
-          <div><strong>Privacy Policy:</strong> Vehicle documents are stored in private access-controlled storage. Location coordinates are used only for nearby garage discovery and active towing requests.</div>
-          <div><strong>Terms &amp; Conditions:</strong> All repair quotations are subject to physical inspection by registered workshops.</div>
-          <div><strong>Cancellation &amp; Refund Policy:</strong> Bookings and orders may be cancelled prior to service/dispatch; eligible refunds are processed to the original payment method.</div>
-          <div><strong>Contact &amp; Support:</strong> support@autocare-express.in</div>
-        </div>
-      </div>
-    </div>
+    <div class="premium-faq-section" id="faqSection"><div><h3>Questions? We're here to help.</h3><p>Ask the AutoCare Assistant about services, maintenance and account activity.</p><button class="btn btn-primary premium-btn" type="button" onclick="openAutoCareAssistant()">Open assistant ↗</button></div><div class="premium-faq">
+      <details><summary>Can I compare prices from local garages?</summary><p>Yes. Discover external businesses, contact them for current itemised estimates, and add their quotes for comparison. Published platform prices are not a guarantee of external shop prices.</p></details>
+      <details><summary>Will I receive booking notifications?</summary><p>Registered customers, mechanics and sellers receive in-app messages. Email and opt-in SMS work when the notification providers are configured.</p></details>
+      <details><summary>Does the app require GPS?</summary><p>No. You can enter a city, area, address or pincode, or select a saved address in account settings.</p></details>
+      <details><summary>Is image-based diagnosis a safety certification?</summary><p>No. Exterior photographs cannot establish internal mechanical condition. A qualified inspection is needed for safety and repair decisions.</p></details>
+    </div></div>
+    <div class="premium-faq-section" id="policySection"><div><h3>Policies &amp; support</h3><a href="/reviews" class="premium-link">Customer reviews ↗</a></div><div class="premium-faq">
+    <details><summary>Privacy and data use</summary><p>Private vehicle documents require account access. Selected locations are used for local search and relevant towing requests; Google Maps may receive search coordinates. Optional external assistant requests go to the configured AI provider only after consent.</p></details>
+    <details><summary>Terms and quotations</summary><p>Service catalogue prices are indicative; external prices must be confirmed directly with the business. An itemised repair quotation requires approval before work proceeds.</p></details>
+    <details><summary>Cancellation and refunds</summary><p>Eligible bookings and orders may be cancelled before service or dispatch according to their status. Test payments do not transfer real money.</p></details>
+    </div></div>
   </div>
 </section>
 {% endblock %}
@@ -210,10 +119,10 @@
 {% block scripts %}
 <script>
 const AI_SPOTLIGHTS = {
-  engine: { title: 'Engine & Oil Health Intelligence', desc: 'Combines manufacturer 10,000 km / 365-day service intervals with Random Forest & Gradient Boosting models to highlight upcoming maintenance.', src: 'Service Logs + ML', cost: '₹900 – ₹3,500' },
-  brakes: { title: 'Brake System & Tyre Wear', desc: 'Tracks brake pad, rotor, and tyre rotation intervals and recommends verified-compatible OEM parts.', src: 'Odometer + Inspection', cost: '₹1,500 – ₹4,800' },
+  engine: { title: 'Engine & oil health', desc: 'Combines manufacturer 10,000 km / 365-day service intervals with Random Forest & Gradient Boosting models to highlight upcoming maintenance.', src: 'Service logs + configured ML', cost: 'Inspection required' },
+  brakes: { title: 'Brake System & Tyre Wear', desc: 'Tracks brake pad, rotor, and tyre rotation intervals and recommends verified-compatible OEM parts.', src: 'Odometer + Inspection', cost: 'Inspection required' },
   damage: { title: 'YOLOv8 + OpenCV Exterior Damage', desc: 'Screens uploaded photos for sharpness and runs YOLOv8 detection, explicitly flagging uncertain results for mechanic inspection.', src: 'YOLOv8 + OpenCV', cost: 'Confirmed by Mechanic' },
-  battery: { title: 'Battery & Electrical Diagnostics', desc: 'Monitors 3-year battery replacement intervals and alternator health records without fabricating live sensor voltage.', src: 'Inspection Records', cost: '₹3,500 – ₹6,500' },
+  battery: { title: 'Battery & Electrical Diagnostics', desc: 'Monitors 3-year battery replacement intervals and alternator health records without fabricating live sensor voltage.', src: 'Inspection Records', cost: 'Inspection required' },
 };
 
 function selectAiHotspot(key, el) {
@@ -232,83 +141,73 @@ async function initHome() {
   const loc = getSavedLocation();
   if (loc && loc.label) document.getElementById('qbLocation').value = loc.label;
 
-  const [meRes, sRes, pRes, rRes] = await Promise.all([
-    fetchJSON('/api/me'), fetchJSON('/api/services'), fetchJSON('/api/parts?per_page=4'), fetchJSON('/api/reviews'),
+  const [meRes, sRes, pRes] = await Promise.all([
+    fetchJSON('/api/me'), fetchJSON('/api/services'), fetchJSON('/api/parts?per_page=4'),
   ]);
   const vRes = (meRes && meRes.logged_in) ? await fetchJSON('/api/vehicles') : { success: false, data: [] };
 
   const svcs = sRes.data || [];
   document.getElementById('qbService').innerHTML = '<option value="">Any Service</option>' + svcs.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
-  document.getElementById('homeServicesGrid').innerHTML = svcs.slice(0, 15).map(s => `
-    <div class="col-6 col-md-4 col-lg-3">
-      <a href="/booking?service_id=${s.id}" class="ac-card ac-card-hover d-block text-decoration-none text-reset h-100 p-3">
-        <div class="d-flex justify-content-between align-items-center mb-2">
-          <i class="fas ${esc(s.icon || 'fa-wrench')} text-primary"></i>
-          <span class="small fw-bold text-primary">${fmtINR(s.base_price)}</span>
-        </div>
-        <div class="fw-bold small">${esc(s.name)}</div>
-        <div class="text-muted" style="font-size:.75rem">${esc((s.description || '').slice(0, 58))}...</div>
-      </a>
-    </div>
-  `).join('');
+  document.getElementById('homeServicesGrid').innerHTML = svcs.length ? svcs.filter(s => !s.is_package).slice(0,8).map(s => `
+    <a href="/booking?service_id=${Number(s.id)}" class="premium-service-card">
+      <div class="premium-service-icon"><i class="fas ${esc(s.icon || 'fa-wrench')}"></i></div>
+      <div><h3>${esc(s.name)}</h3><p>${esc((s.description || '').slice(0,80))}</p></div>
+      <div class="premium-service-price"><span>From ${fmtINR(s.base_price)}</span><span aria-hidden="true">↗</span></div>
+    </a>`
+  ).join('') : '<div class="premium-loading">Service catalogue unavailable. <a href="/booking">Open booking</a></div>';
 
   if (vRes.success && (vRes.data || []).length) {
     document.getElementById('qbVehicle').innerHTML = vRes.data.map(v => `<option value="${v.id}">${esc(v.brand)} ${esc(v.model)} (${esc(v.reg_number)})</option>`).join('');
   }
 
   const parts = pRes.data || [];
-  document.getElementById('homePartsGrid').innerHTML = parts.map(p => `
-    <div class="col-md-6 col-lg-3">
-      <div class="ac-card ac-card-hover h-100 d-flex flex-column justify-content-between p-3">
-        <div>
-          <span class="badge bg-secondary mb-2">${esc(p.category_name || 'Part')}</span>
-          <h6 class="fw-bold mb-1">${esc(p.name)}</h6>
-          <div class="small text-muted mb-2">${esc(p.brand || 'OEM')}</div>
-        </div>
-        <div class="d-flex justify-content-between align-items-center pt-2 border-top">
-          <strong class="text-primary">${fmtINR(p.selling_price)}</strong>
-          <a href="/parts?q=${encodeURIComponent(p.name)}" class="btn btn-sm btn-outline-primary">View</a>
-        </div>
-      </div>
-    </div>
-  `).join('');
-
-  const revs = (rRes.data || []).slice(0, 3);
-  document.getElementById('homeReviewsList').innerHTML = revs.length ? revs.map(r => `
-    <div class="ac-card p-3">
-      <div class="d-flex justify-content-between"><strong>${esc(r.user_name)}</strong><span class="text-warning small">${'★'.repeat(r.rating || 5)}</span></div>
-      <p class="small text-muted mb-0 mt-1">${esc(r.comment)}</p>
-    </div>
-  `).join('') : '<div class="text-muted small">No customer reviews yet.</div>';
+  document.getElementById('homePartsGrid').innerHTML = parts.length ? parts.map(p => `
+    <a href="/product/${Number(p.id)}" class="premium-product-card">
+      <div class="premium-product-top"><i class="fas fa-cogs"></i><span>${p.is_demo ? 'Demo listing' : esc(p.category_name || 'Part')}</span></div>
+      <h3>${esc(p.name)}</h3><p>${esc(p.brand || 'Brand not specified')}${p.shop_name ? ' · ' + esc(p.shop_name) : ''}</p>
+      <div class="premium-service-price"><span>${fmtINR(p.selling_price)}</span><span aria-hidden="true">↗</span></div>
+    </a>`
+  ).join('') : '<div class="premium-loading">Marketplace catalogue unavailable. <a href="/parts">Browse marketplace</a></div>';
 
   loadHomeGarages();
+  loadHomeExternal();
+}
+
+let homeNearbyRequest = 0;
+async function loadHomeExternal() {
+  const token = ++homeNearbyRequest, loc = getSavedLocation();
+  const box = document.getElementById('homeExternalGrid'), info = document.getElementById('homeExternalStatus');
+  const controls = document.getElementById('homeGoogleControls');
+  if (!loc || loc.lat == null || loc.lng == null) {
+    controls.hidden = true; box.innerHTML = ''; info.textContent = 'Select your location to discover actual nearby businesses.'; return;
+  }
+  controls.hidden = false; box.innerHTML=''; info.textContent = 'Searching Google Maps…';
+  const kind = val('homeBusinessKind') || 'repair';
+  const r = await fetchJSON('/api/nearby-businesses?' + new URLSearchParams({lat:loc.lat,lng:loc.lng,radius:10,kind}));
+  if (token !== homeNearbyRequest) return;
+  if (!r.success) {
+    info.replaceChildren(document.createTextNode((r.message || 'Google Maps unavailable.') + ' '));
+    const link = document.createElement('a'); link.href = googleSearchLink(loc,kind); link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = 'Open Google Maps'; info.append(link); return;
+  }
+  info.textContent = r.data.length ? 'Google Maps listings · straight-line distances · prices on request.' : 'No matching businesses within 10 km. Expand your search on the nearby page.';
+  box.innerHTML = r.data.slice(0,3).map(g => externalBusinessCard(g)).join('');
 }
 
 async function loadHomeGarages() {
   const loc = getSavedLocation();
   const params = new URLSearchParams();
-  if (loc && loc.lat && loc.lng) { params.set('lat', loc.lat); params.set('lng', loc.lng); }
-  else if (loc && loc.city) { params.set('q', loc.city); }
+  if (loc && loc.lat != null && loc.lng != null) { params.set('lat',loc.lat);params.set('lng',loc.lng);params.set('max_distance','25'); }
+  else if (loc && loc.city) params.set('q',loc.city);
   const res = await fetchJSON('/api/garages?' + params.toString());
-  const list = (res.data || []).slice(0, 3);
+  const list = (res.data || []).slice(0,3);
   document.getElementById('homeGaragesGrid').innerHTML = list.length ? list.map(g => `
-    <div class="col-md-4">
-      <div class="ac-card ac-card-hover h-100 d-flex flex-column justify-content-between">
-        <div>
-          <div class="d-flex justify-content-between align-items-start mb-2">
-            <h5 class="fw-bold mb-0">${esc(g.name)}</h5>
-            <span class="badge bg-success">${Number(g.rating_avg || 0).toFixed(1)} ★</span>
-          </div>
-          <p class="small text-muted mb-2">${esc(g.address)}, ${esc(g.city)}</p>
-          <div class="small mb-2">${g.distance_km !== undefined ? `<strong>${g.distance_km} km away</strong> • ` : ''}${esc(g.opening_time)} – ${esc(g.closing_time)}</div>
-        </div>
-        <div class="d-flex gap-2 pt-2 border-top">
-          <a href="/booking?garage_id=${g.id}" class="btn btn-sm btn-primary flex-grow-1">Book Now</a>
-          <a href="/nearby-mechanics" class="btn btn-sm btn-outline-secondary">Map</a>
-        </div>
-      </div>
-    </div>
-  `).join('') : '<div class="col-12"><div class="ac-card text-center text-muted">No registered workshops found for this area. <a href="/nearby-mechanics">Expand search radius</a></div></div>';
+    <article class="premium-garage-card">
+      <div class="premium-garage-top"><span>${g.is_demo ? 'Demo workshop' : g.is_verified ? 'Verified AutoCare partner' : 'Registered workshop'}</span></div>
+      <h3>${esc(g.name)}</h3><p>${esc(g.address)} ${esc(g.city || '')}</p>
+      <div class="small text-muted mb-3">${g.distance_km == null ? '' : Number(g.distance_km).toFixed(1) + ' km straight-line · '}${esc(g.opening_time || '')} – ${esc(g.closing_time || '')}</div>
+      <a href="/booking?garage_id=${Number(g.id)}" class="btn btn-outline-primary">Book service ↗</a>
+    </article>`
+  ).join('') : '<div class="premium-loading">No registered workshops found in this area. <a href="/nearby-mechanics">Find external businesses</a></div>';
 }
 
 function submitQuickFind(e) {
@@ -324,6 +223,7 @@ window.addEventListener('ac:location-changed', (ev) => {
   const loc = ev.detail;
   document.getElementById('qbLocation').value = loc && loc.label ? loc.label : '';
   loadHomeGarages();
+  loadHomeExternal();
 });
 
 initHome();

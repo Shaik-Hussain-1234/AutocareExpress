@@ -89,6 +89,8 @@ def api_mechanic_accept_booking(bid):
     b = ServiceBooking.query.filter_by(id=bid, garage_id=g.id if g else -1).first()
     if not b:
         return jsonify({"success": False, "message": "Booking not found"}), 404
+    if b.status == "Booking confirmed":
+        return jsonify(success=True, message="Booking already accepted")
     b.status = "Booking confirmed"
     db.session.add(ServiceStatusHistory(booking_id=b.id, status="Booking confirmed", notes="Accepted by garage", updated_by_user_id=session["user_id"]))
     db.session.commit()
@@ -103,9 +105,12 @@ def api_mechanic_reject_booking(bid):
     b = ServiceBooking.query.filter_by(id=bid, garage_id=g.id if g else -1).first()
     if not b:
         return jsonify({"success": False, "message": "Booking not found"}), 404
+    if b.status == "Rejected":
+        return jsonify(success=True, message="Booking already rejected")
     b.status = "Rejected"
     db.session.add(ServiceStatusHistory(booking_id=b.id, status="Rejected", notes="Rejected by garage", updated_by_user_id=session["user_id"]))
     db.session.commit()
+    notify_user(b.user_id, f"Booking {b.booking_code} declined by {g.name}.", "booking", "Booking Rejected", "/tracking")
     return jsonify({"success": True, "message": "Booking rejected"})
 
 
@@ -120,6 +125,8 @@ def api_mechanic_update_status(bid):
     new_status = sanitize(data.get("status", ""))
     if not new_status:
         return jsonify({"success": False, "message": "Status is required"}), 400
+    if b.status == new_status:
+        return jsonify({"success": True, "message": "Status already current"})
     b.status = new_status
     db.session.add(ServiceStatusHistory(booking_id=b.id, status=new_status, notes=sanitize(data.get("notes", "")), updated_by_user_id=session["user_id"]))
     if new_status == "Service completed" and b.vehicle_id:
@@ -134,7 +141,7 @@ def api_mechanic_update_status(bid):
                 notes=f"Completed via booking {b.booking_code}",
             ))
     db.session.commit()
-    notify_user(b.user_id, f"Booking {b.booking_code} status: {new_status}", "booking", "Service Progress", "/tracking")
+    notify_user(b.user_id, f"Booking {b.booking_code} status: {new_status}", "booking", new_status.title(), "/tracking", external=new_status in {"Inspection completed", "Ready for pickup or delivery", "Vehicle delivered", "Service completed"})
     return jsonify({"success": True, "message": "Status updated"})
 
 

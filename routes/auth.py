@@ -22,13 +22,13 @@ auth_bp = Blueprint("auth", __name__)
 
 
 def _validate_strong_password(pw: str) -> bool:
-    if not pw or len(pw) < 8:
+    if not isinstance(pw, str) or len(pw) < 6 or len(pw.encode("utf-8")) > 72:
         return False
     return bool(
         re.search(r"[A-Z]", pw)
         and re.search(r"[a-z]", pw)
         and re.search(r"[0-9]", pw)
-        and re.search(r"[^A-Za-z0-9]", pw)
+        and re.search(r"[^A-Za-z0-9\s]", pw)
     )
 
 
@@ -45,7 +45,7 @@ def api_register():
     if role not in ("customer", "mechanic", "seller"):
         return jsonify({"success": False, "message": "Invalid account role. Choose customer, mechanic, or seller."}), 400
     if not name or not validate_email(email) or not _validate_strong_password(password):
-        return jsonify({"success": False, "message": "Valid name, email, and strong password (8+ chars, uppercase, lowercase, number, special char) are required"}), 400
+        return jsonify({"success": False, "message": "Valid name, email, and strong password (6+ chars, uppercase, lowercase, number, special char) are required"}), 400
     if phone and not validate_phone(phone):
         return jsonify({"success": False, "message": "Invalid mobile number"}), 400
     if User.query.filter_by(email=email).first():
@@ -272,7 +272,7 @@ def api_reset_password():
     if new_pw != confirm_pw:
         return jsonify({"success": False, "message": "Passwords do not match"}), 400
     if not _validate_strong_password(new_pw):
-        return jsonify({"success": False, "message": "Password must be 8+ chars with uppercase, lowercase, number, and special character"}), 400
+        return jsonify({"success": False, "message": "Password must be 6+ chars with uppercase, lowercase, number, and special character"}), 400
     rec = PasswordResetToken.query.filter_by(token=tok, used=False).first()
     if not rec or rec.expires_at.replace(tzinfo=timezone.utc) < datetime.now(timezone.utc):
         return jsonify({"success": False, "message": "Invalid or expired reset link"}), 400
@@ -299,7 +299,14 @@ def api_update_profile():
         u.name = sanitize(data["name"])
         session["name"] = u.name
     if "phone" in data:
-        u.phone = sanitize(data["phone"])
+        phone = sanitize(data["phone"])
+        if phone and not validate_phone(phone):
+            return jsonify(success=False, message="Invalid mobile number"), 400
+        if phone != u.phone:
+            pref = NotificationPreference.query.filter_by(user_id=u.id).first()
+            if pref:
+                pref.sms_enabled = False
+        u.phone = phone
     if "address" in data:
         u.address = sanitize(data["address"])
     db.session.commit()
@@ -329,20 +336,28 @@ def api_change_password():
         return jsonify({"success": False, "message": "Current password is incorrect"}), 400
     new_pw = data.get("new_password", "")
     if not _validate_strong_password(new_pw):
-        return jsonify({"success": False, "message": "New password must be 8+ chars with uppercase, lowercase, number, and special character"}), 400
+        return jsonify({"success": False, "message": "New password must be 6+ chars with uppercase, lowercase, number, and special character"}), 400
     u.password_hash = hash_password(new_pw)
     db.session.commit()
     return jsonify({"success": True, "message": "Password changed successfully"})
 
 
-@auth_bp.route("/api/profile/preferences", methods=["PUT"])
+@auth_bp.route("/api/profile/preferences", methods=["GET", "PUT"])
 @login_required
 def api_update_preferences():
-    data = request.get_json() or {}
+    data = request.get_json(silent=True) or {}
     pref = NotificationPreference.query.filter_by(user_id=session["user_id"]).first()
     if not pref:
         pref = NotificationPreference(user_id=session["user_id"])
         db.session.add(pref)
+    if request.method == "GET":
+        return jsonify(success=True, data={"email_enabled": pref.email_enabled is not False, "sms_enabled": bool(pref.sms_enabled)})
+    if "sms_enabled" in data:
+        from services.sms_service import normalize_indian_mobile
+        user = db.session.get(User, session["user_id"])
+        if data["sms_enabled"] is True and not normalize_indian_mobile(user.phone):
+            return jsonify(success=False, message="Save a valid Indian mobile number before enabling SMS."), 400
+        pref.sms_enabled = data["sms_enabled"] is True
     if "email_enabled" in data:
         pref.email_enabled = bool(data["email_enabled"])
     if "in_app_enabled" in data:

@@ -22,6 +22,7 @@ async function loadCustomerDash() {
   if (!res.success) { toast(res.message || 'Please login', 'error'); return; }
   const d = res.data;
   const c = d.customer;
+  const rewards=d.rewards, nextTier=rewards.tiers.find(t=>t.points>rewards.balance);
 
   document.getElementById('dashSkeleton').style.display = 'none';
   const root = document.getElementById('dashContent');
@@ -52,7 +53,25 @@ async function loadCustomerDash() {
       </div>
     </div>
 
-    <!-- 10 Quick Action Bar -->
+    <section class="reward-wallet-pro mb-4">
+      <div class="reward-wallet-main">
+        <div>
+          <div class="reward-eyebrow"><i class="fas fa-gift me-2"></i>AutoCare Rewards</div>
+          <div class="reward-balance">${Number(rewards.balance).toLocaleString('en-IN')} <span>points</span></div>
+          <div class="reward-next">${nextTier?nextTier.points-rewards.balance+' more points to unlock '+fmtINR(nextTier.discount)+' off':'All reward tiers unlocked'}</div>
+          <div class="reward-progress" role="progressbar" aria-label="Progress towards next reward" aria-valuemin="0" aria-valuemax="${nextTier?nextTier.points:3000}" aria-valuenow="${nextTier?rewards.balance:3000}"><span style="width:${nextTier?Math.min(100,100*rewards.balance/nextTier.points):100}%"></span></div>
+          <div class="reward-earned"><i class="fas fa-circle-check me-1"></i> +300 points on first paid completed service &nbsp;·&nbsp; +200 thereafter</div>
+        </div>
+        <a href="/booking" class="reward-cta">Book a service <i class="fas fa-arrow-right ms-2"></i></a>
+      </div>
+      <div class="reward-tiers">
+          ${rewards.tiers.map(t=>'<div class="reward-tier '+(t.available?'reward-unlocked':'')+'"><i class="fas '+(t.available?'fa-unlock':'fa-lock')+'"></i><strong>'+fmtINR(t.discount)+' off</strong><span>'+t.points.toLocaleString('en-IN')+' points</span><small>'+(t.available?'Ready to redeem':'Locked')+'</small></div>').join('')}
+      </div>
+      <div class="reward-bottom">Redeem one tier at final billing. Rewards are service discounts, not cash.
+        ${rewards.history.length?'<details class="mt-2"><summary class="fw-semibold">Recent points activity</summary>'+rewards.history.slice(0,5).map(t=>'<div class="reward-history"><span>Service #'+t.booking_id+' · '+(t.kind==='earn'?'Earned':'Redeemed')+'</span><strong>'+(t.points>0?'+':'')+t.points+' pts</strong></div>').join('')+'</details>':''}
+      </div>
+    </section>
+    <!-- Quick Action Bar -->
     <div class="ac-card mb-4">
       <h6 class="fw-bold mb-3"><i class="fas fa-bolt text-primary me-1"></i> Quick Actions</h6>
       <div class="d-flex flex-wrap gap-2">
@@ -74,9 +93,20 @@ async function loadCustomerDash() {
       <div class="col-6 col-lg-3"><div class="kpi-card"><div class="kpi-icon bg-primary bg-opacity-10 text-primary"><i class="fas fa-car"></i></div><div><div class="fs-4 fw-bold">${d.counts.vehicles}</div><div class="small text-muted">Registered Vehicles</div></div></div></div>
       <div class="col-6 col-lg-3"><div class="kpi-card"><div class="kpi-icon bg-info bg-opacity-10 text-info"><i class="fas fa-wrench"></i></div><div><div class="fs-4 fw-bold">${d.counts.active_bookings}</div><div class="small text-muted">Active Bookings</div></div></div></div>
       <div class="col-6 col-lg-3"><div class="kpi-card"><div class="kpi-icon bg-warning bg-opacity-10 text-warning"><i class="fas fa-box"></i></div><div><div class="fs-4 fw-bold">${d.counts.active_orders}</div><div class="small text-muted">Active Parts Orders</div></div></div></div>
-      <div class="col-6 col-lg-3"><div class="kpi-card"><div class="kpi-icon bg-danger bg-opacity-10 text-danger"><i class="fas fa-wallet"></i></div><div><div class="fs-4 fw-bold">${d.counts.pending_payments}</div><div class="small text-muted">Pending Payments</div></div></div></div>
+      <div class="col-6 col-lg-3"><div class="kpi-card"><div class="kpi-icon bg-danger bg-opacity-10 text-danger"><i class="fas fa-wallet"></i></div><div><div class="fs-4 fw-bold">${fmtINR(d.counts.pending_payments)}</div><div class="small text-muted">Pending Payments</div></div></div></div>
     </div>
 
+    <section class="ac-card mb-4">
+      <div class="d-flex flex-wrap justify-content-between gap-2 align-items-center mb-3"><h5 class="fw-bold mb-0"><i class="fas fa-wallet me-2 text-primary"></i>Payment overview</h5><a href="/account#invoicesTab" class="btn btn-sm btn-outline-primary">View invoices</a></div>
+      <div class="row g-3 mb-3">
+        <div class="col-md-6"><div class="payment-metric"><div class="small text-muted">Previous payments</div><div class="fs-3 fw-bold text-success">${fmtINR(d.previous_payments)}</div><small class="text-muted">Confirmed payments · test payments are labelled</small></div></div>
+        <div class="col-md-6"><div class="payment-metric"><div class="small text-muted">Pending payments</div><div class="fs-3 fw-bold">${fmtINR(d.pending_payments)}</div><small class="text-muted">${d.pending_payment_attempts.length?'Attempts awaiting confirmation':'No active payment attempts'}</small></div></div>
+      </div>
+      ${d.pending_payment_attempts.length?'<h6 class="fw-bold mt-3">Awaiting confirmation</h6>'+d.pending_payment_attempts.map(p=>'<div class="d-flex align-items-center justify-content-between border-bottom py-2 gap-2"><span>'+esc(p.reference)+' · '+esc(p.entity_type)+'</span><div><strong>'+fmtINR(p.amount)+'</strong> <a class="btn btn-sm btn-outline-primary" href="/payment?entity_type='+encodeURIComponent(p.entity_type)+'&entity_id='+Number(p.entity_id)+'">Resume / cancel</a></div></div>').join(''):''}
+      <h6 class="fw-bold mt-3">Recent confirmed payments</h6>
+      ${d.payment_history.length?d.payment_history.map(p=>'<div class="d-flex flex-wrap align-items-center justify-content-between border-bottom py-2 gap-2"><div><strong>'+esc(p.reference)+'</strong><div class="small text-muted">'+esc(p.entity_type)+(p.is_test_mode?' · Test payment':' · Paid')+'</div></div><strong class="text-success">'+fmtINR(p.amount)+'</strong></div>').join(''):'<p class="small text-muted mb-0">No completed payments yet.</p>'}
+      <div class="small text-muted mt-3">Unpaid orders and service bills remain in tracking. Cancelled payment attempts are not included in pending totals.</div>
+    </section>
     <!-- Expenditure + Vehicle Health -->
     <div class="row g-4 mb-4">
       <div class="col-lg-5">
@@ -189,7 +219,7 @@ async function loadCustomerDash() {
     </div>
   `;
 
-  new Chart(document.getElementById('spendChart'), {
+  if (typeof Chart !== "undefined") new Chart(document.getElementById('spendChart'), {
     type: 'doughnut',
     data: {
       labels: ['Vehicle Services & Towing', 'Spare Parts Orders'],

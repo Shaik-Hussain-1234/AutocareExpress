@@ -292,8 +292,11 @@ async function runVehicleHealthCheck() {
   const box = document.getElementById('mlQuickResult');
   if (!hRes.success) { box.innerHTML = `<div class="text-danger">${esc(hRes.message)}</div>`; return; }
   const h = hRes.data;
-  const preds = (pRes.data || []).slice(0, 4);
+  const preds = (pRes.data || []).filter(p=>p.status==="red"||p.status==="yellow").slice(0, 4);
+  const model = pRes.model_assessment || {};
+  const modelHTML = model.status==="model_inference" ? '<div class="model-panel"><strong>Experimental ML estimate</strong><div class="fs-4 fw-bold">'+esc(model.urgency)+'</div><div>Estimated remaining distance: '+Number(model.remaining_km).toLocaleString("en-IN")+' km</div><small>'+esc(model.limitations)+'</small></div>' : '<div class="alert alert-info small">'+esc(model.message || "Schedule and inspection guidance is shown.")+'</div>';
   box.innerHTML = `
+    ${modelHTML}
     <div class="p-2 rounded border mb-2 d-flex justify-content-between align-items-center">
       <span>Digital Health Score:</span>
       <strong class="fs-5 text-primary">${h.overall_score ?? 'N/A'}/100</strong>

@@ -13,3 +13,6 @@
 5. **Emergency Towing:** `towing_requests`, `towing_status_history`, `towing_location_updates`
 6. **Marketplace & Fulfilment:** `product_categories`, `products`, `product_images`, `vehicle_part_compatibility`, `inventory_logs`, `wishlists`, `shopping_carts`, `cart_items`, `coupons`, `orders`, `order_items`, `shipments`, `shipment_events`, `return_requests`, `recently_viewed_products`
 7. **Billing & Communication:** `payments`, `refunds`, `invoices`, `invoice_items`, `reviews`, `notifications`, `notification_preferences`, `support_tickets`, `messages`, `warranty_records`, `chatbot_logs`
+
+## Loyalty ledger
+reward_transactions stores user_id, booking_id, kind (earn/redeem), signed points, discount and created_at. Unique booking_id/kind enforces one earn and one redeem per booking. The existing users.loyalty_points holds the running balance. Award only when both completed and confirmed paid; redeem with a conditional atomic debit within checkout transaction. Existing balances are preserved, prior services are not retroactively credited.

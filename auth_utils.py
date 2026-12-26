@@ -52,10 +52,18 @@ def validate_reg_number(reg: str) -> bool:
     return bool(re.match(r"^[A-Z]{2}[0-9]{1,2}[A-Z]{0,3}[0-9]{1,4}$", cleaned))
 
 
+def _session_valid():
+    from models import User
+    uid=session.get("user_id")
+    u=db.session.get(User,uid) if uid else None
+    if not u or not u.is_active or u.role != session.get("role"):
+        session.clear();return False
+    return True
+
 def login_required(fn):
     @wraps(fn)
     def decorated(*args, **kwargs):
-        if not session.get("user_id"):
+        if not _session_valid():
             if request.path.startswith("/api/"):
                 return jsonify({"success": False, "message": "Authentication required"}), 401
             return redirect(url_for("pages.login_page"))
@@ -68,7 +76,7 @@ def role_required(*roles):
     def decorator(fn):
         @wraps(fn)
         def decorated(*args, **kwargs):
-            if not session.get("user_id"):
+            if not _session_valid():
                 if request.path.startswith("/api/"):
                     return jsonify({"success": False, "message": "Authentication required"}), 401
                 return redirect(url_for("pages.login_page"))

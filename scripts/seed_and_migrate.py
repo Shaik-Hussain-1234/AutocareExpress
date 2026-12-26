@@ -427,7 +427,7 @@ def seed_demo_data():
             password_hash=hash_password("Demo@1234"),
             role="customer",
             is_verified=True,
-            loyalty_points=250,
+            loyalty_points=0,
         )
         db.session.add(cust)
         db.session.flush()

@@ -45,13 +45,15 @@
             <label class="form-label small fw-semibold">Pickup Location *</label>
             <div class="input-group">
               <input class="form-control" id="towPickupAddress" placeholder="Enter street, landmark, highway km..." required>
-              <button type="button" class="btn btn-outline-primary" onclick="useCurrentGps()"><i class="fas fa-location-crosshairs"></i> GPS</button>
+              <button type="button" class="btn btn-primary" onclick="searchTowAddress()">Find nearby</button><button type="button" class="btn btn-outline-primary" onclick="useCurrentGps()"><i class="fas fa-location-crosshairs"></i> GPS</button>
             </div>
-            <small class="text-muted" id="gpsHint">Grant GPS permission for accurate distance & ETA calculation.</small>
+            <small class="text-muted" id="gpsHint">Enter a locality, landmark or pincode and press Enter or Find nearby. Search uses that address, not an earlier GPS fix.</small>
           </div>
           <div class="mb-3">
-            <label class="form-label small fw-semibold">Destination Towing-Enabled Garage *</label>
-            <select class="form-select" id="towGarageId" required onchange="updateTowEstimate()"></select>
+            <label class="form-label small fw-semibold">Registered towing partner (within coverage)</label>
+            <select class="form-select" id="towGarageId" required onchange="updateTowEstimate()"><option value="">Confirm pickup location first</option></select>
+            <label class="form-label small mt-2" for="towRadius">Search radius</label>
+            <select class="form-select" id="towRadius" onchange="loadTowProviders()"><option value="5">5 km</option><option value="10" selected>10 km</option><option value="25">25 km</option><option value="50">50 km</option></select>
             <div class="small text-info mt-1" id="towEstimate"></div>
           </div>
           <div class="mb-3">
@@ -62,13 +64,28 @@
             <label class="form-label small fw-semibold">Additional Notes</label>
             <textarea class="form-control" id="towNotes" rows="2" placeholder="Describe vehicle state or exact lane/landmark..."></textarea>
           </div>
-          <button class="btn btn-danger w-100 rounded-pill py-2 fw-bold" type="submit"><i class="fas fa-truck-pickup me-2"></i>Confirm Towing Request</button>
+          <button id="towSubmit" disabled class="btn btn-danger w-100 rounded-pill py-2 fw-bold" type="submit"><i class="fas fa-truck-pickup me-2"></i>Confirm Towing Request</button>
         </form>
       </div>
     </div>
 
     <div class="col-lg-6">
-      <div class="ac-card h-100">
+      <section class="ac-card mb-3">
+        <h5 class="fw-bold mb-2">Nearby towing services</h5>
+        <div class="small fw-semibold text-primary mb-2" id="towResolvedLocation"></div>
+        <p class="small text-muted" id="towExternalStatus">Search using your pickup location to find real external towing businesses.</p>
+        <div class="d-grid gap-2" id="towExternalList"></div>
+        <a class="btn btn-outline-primary w-100" id="towMaps" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/search/?api=1&query=vehicle+towing+near+me">Search towing services on Google Maps</a>
+        <p class="small text-muted mt-2 mb-0">Call external businesses directly to confirm availability and a price; AutoCare cannot dispatch them.</p>
+      </section>
+      <section class="ac-card mb-3">
+        <h5 class="fw-bold mb-2">Roadside helplines</h5>
+        <p class="small text-muted">If no tow is available, call the appropriate service. For a routine non-highway breakdown, contact a private operator or your insurer.</p>
+        <label for="towState" class="form-label small">Pickup state</label>
+        <select class="form-select mb-3" id="towState" onchange="loadTowHelplines()"><option value="">Other / unknown state (India)</option><option value="Telangana">Telangana</option><option value="Andhra Pradesh">Andhra Pradesh</option></select>
+        <div id="towHelplines"></div>
+      </section>
+      <div class="ac-card">
         <div class="d-flex justify-content-between align-items-center mb-3">
           <h5 class="fw-bold mb-0"><i class="fas fa-route text-primary me-2"></i>My Towing Requests</h5>
           <button class="btn btn-sm btn-outline-secondary rounded-pill" onclick="loadMyTowing()"><i class="fas fa-sync"></i> Refresh</button>
@@ -82,58 +99,105 @@
 
 {% block scripts %}
 <script>
-let towLat = null, towLng = null;
-let providersCache = [];
-
-async function initRoadside() {
-  const [vRes, pRes] = await Promise.all([fetchJSON('/api/vehicles'), fetchJSON('/api/towing/providers')]);
-  const vehicles = vRes.data || [];
-  document.getElementById('towVehicleId').innerHTML = vehicles.length
-    ? vehicles.map(v => `<option value="${v.id}">${esc(v.brand)} ${esc(v.model)} (${esc(v.reg_number)})</option>`).join('')
-    : '<option value="">-- No registered vehicle (general request) --</option>';
-
-  providersCache = pRes.data || [];
-  const gSel = document.getElementById('towGarageId');
-  if (!providersCache.length) {
-    gSel.innerHTML = '<option value="">No towing-enabled garages currently available</option>';
-  } else {
-    gSel.innerHTML = providersCache.map(g => `<option value="${g.id}">${esc(g.name)} (${esc(g.city)}) – Base ${fmtINR(g.towing_base_charge || 500)}</option>`).join('');
-    updateTowEstimate();
-  }
+let towLat=null,towLng=null,towLocation=null,towSerial=0,providersCache=[],resolvingAddress='';
+const addressEl=document.getElementById('towPickupAddress');
+function clearTowSelection(){
+  ++towSerial;towLat=null;towLng=null;towLocation=null;providersCache=[];resolvingAddress='';
+  document.getElementById('towGarageId').innerHTML='<option value="">Confirm pickup location first</option>';
+  document.getElementById('towEstimate').textContent='';
+  document.getElementById('towSubmit').disabled=true;
+  document.getElementById('towExternalList').innerHTML='';
+  document.getElementById('towExternalStatus').textContent='Confirm the new pickup location.';
+  document.getElementById('gpsHint').textContent='Location changed — press Enter or Find nearby to search this address.';
+  document.getElementById('towResolvedLocation').textContent='';
+  document.getElementById('towMaps').href=googleSearchLink({label:addressEl.value},'towing');
+}
+addressEl.addEventListener('input',clearTowSelection);
+addressEl.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();searchTowAddress();}});
+addressEl.addEventListener('change',()=>{if(!towLocation && addressEl.value.trim().length>=3)searchTowAddress();});
+async function loadTowHelplines(){
+  const state=val('towState'), r=await fetchJSON('/api/roadside/helplines?state='+encodeURIComponent(state));
+  if(state!==val('towState'))return;
+  document.getElementById('towHelplines').innerHTML=(r.data || []).map(h=>`<div class="border rounded p-3 mb-2"><div class="d-flex justify-content-between gap-2 align-items-center"><strong>${esc(h.title)}</strong><a class="btn btn-outline-danger" href="tel:${esc(h.number)}">Call ${esc(h.number)}</a></div><div class="small text-muted mt-1">${esc(h.scope)} <a href="${esc(h.source)}" target="_blank" rel="noopener noreferrer">Official source</a></div></div>`).join('');
+}
+function setTowLocation(loc){
+  towLocation=loc;towLat=loc.lat;towLng=loc.lng;
+  addressEl.value=loc.requested_label || loc.label;
+  const s=(loc.state || loc.label || '').toLowerCase();
+  document.getElementById('towState').value=s.includes('telangana')?'Telangana':s.includes('andhra pradesh')?'Andhra Pradesh':'';
+  document.getElementById('towResolvedLocation').textContent='Search centre: '+loc.label;
+  document.getElementById('gpsHint').textContent=(loc.approximate?'Approximate locality only. Confirm the exact pickup by GPS/landmark: ':'Pickup location: ')+loc.label;
+  loadTowHelplines();loadTowProviders();
+}
+async function initRoadside(){
+  const vRes=await fetchJSON('/api/vehicles'), vehicles=vRes.data || [];
+  document.getElementById('towVehicleId').innerHTML=vehicles.length?vehicles.map(v=>`<option value="${v.id}">${esc(v.brand)} ${esc(v.model)} (${esc(v.reg_number)})</option>`).join(''):'<option value="">-- No registered vehicle --</option>';
+  const queryArea=new URLSearchParams(location.search).get("area");
+  if(queryArea){addressEl.value=queryArea.slice(0,300);searchTowAddress();loadTowHelplines();loadMyTowing();return;}
+  const loc=getSavedLocation();
+  if(loc?.label){
+    addressEl.value=loc.label;
+    // Never pair a previously saved address with unrelated coordinates.
+    // GPS coordinates are accepted only from a fresh explicit browser fix.
+    searchTowAddress();
+  } else {loadTowHelplines();useCurrentGps();}
   loadMyTowing();
 }
-
-function useCurrentGps() {
-  if (!navigator.geolocation) return toast('Geolocation unavailable', 'error');
-  navigator.geolocation.getCurrentPosition(async pos => {
-    towLat = pos.coords.latitude;
-    towLng = pos.coords.longitude;
-    document.getElementById('gpsHint').textContent = `GPS locked: ${towLat.toFixed(5)}, ${towLng.toFixed(5)}`;
-    if (!val('towPickupAddress')) {
-      document.getElementById('towPickupAddress').value = `GPS (${towLat.toFixed(5)}, ${towLng.toFixed(5)})`;
-    }
-    const pRes = await fetchJSON(`/api/towing/providers?lat=${towLat}&lng=${towLng}`);
-    providersCache = pRes.data || [];
-    document.getElementById('towGarageId').innerHTML = providersCache.map(g =>
-      `<option value="${g.id}">${esc(g.name)} (${g.distance_km ? g.distance_km + ' km' : esc(g.city)})</option>`
-    ).join('');
-    updateTowEstimate();
-    toast('GPS location locked!', 'success');
-  }, () => toast('Location permission denied. Enter pickup address manually.', 'error'));
+async function searchTowAddress(){
+  const address=addressEl.value.trim();
+  if(!address || address===resolvingAddress)return;
+  clearTowSelection();const token=towSerial;
+  resolvingAddress=address;
+  if(!address)return toast('Enter pickup address, district or pincode.','error');
+  document.getElementById('gpsHint').textContent='Resolving pickup location…';
+  const r=await api('/api/geocode/address',{address});
+  if(resolvingAddress===address)resolvingAddress='';
+  if(token!==towSerial)return;
+  if(!r.success){document.getElementById('gpsHint').textContent=r.message || 'Location not resolved. Use GPS or add city/state.';return;}
+  setTowLocation(r.data);
 }
-
-function updateTowEstimate() {
-  const gid = Number(val('towGarageId'));
-  const g = providersCache.find(x => x.id === gid);
-  if (!g) return;
-  const est = g.estimated_towing_charge ? `Est. Charge: ${fmtINR(g.estimated_towing_charge)}` : `Base Charge: ${fmtINR(g.towing_base_charge || 500)} + ${fmtINR(g.towing_per_km_charge || 35)}/km`;
-  const eta = g.eta_mins ? ` • ETA ~${g.eta_mins} mins` : '';
-  document.getElementById('towEstimate').textContent = est + eta;
+function useCurrentGps(){
+  if(!navigator.geolocation)return toast('Geolocation unavailable','error');
+  clearTowSelection();const token=towSerial;
+  document.getElementById('gpsHint').textContent='Getting your current GPS coordinates…';
+  navigator.geolocation.getCurrentPosition(async pos=>{
+    if(token!==towSerial)return;
+    const lat=pos.coords.latitude,lng=pos.coords.longitude;
+    const r=await fetchJSON('/api/geocode/reverse?'+new URLSearchParams({lat,lng}));
+    if(token!==towSerial)return;
+    setTowLocation(r.data || {lat,lng,label:`GPS ${lat.toFixed(5)}, ${lng.toFixed(5)}`});
+  },()=>toast('GPS unavailable. Enter your address and select Find nearby.','error'),{enableHighAccuracy:true,timeout:12000});
+}
+async function loadTowProviders(){
+  if(towLat==null || towLng==null)return;
+  const token=++towSerial,gSel=document.getElementById('towGarageId');
+  const old=Number(gSel.value);providersCache=[];gSel.innerHTML='<option value="">Searching…</option>';
+  document.getElementById('towSubmit').disabled=true;
+  document.getElementById('towEstimate').textContent='';
+  document.getElementById('towExternalStatus').textContent='Searching actual towing listings…';
+  document.getElementById('towExternalList').innerHTML='';
+  document.getElementById('towMaps').href=googleSearchLink({label:towLat+','+towLng},'towing');
+  const r=await fetchJSON('/api/towing/providers?'+new URLSearchParams({lat:towLat,lng:towLng,radius:val('towRadius'),state:val('towState'),external:'true'}));
+  if(token!==towSerial)return;
+  providersCache=r.data || [];
+  gSel.innerHTML=providersCache.length?'<option value="">Select a provider</option>'+providersCache.map(g=>`<option value="${g.id}">${esc(g.name)} · ${g.distance_km} km${g.is_demo?' (Demo)':''}</option>`).join(''):'<option value="">No registered partner covers this pickup</option>';
+  if(providersCache.some(g=>g.id===old))gSel.value=old;
+  else if(providersCache.length)gSel.value=providersCache[0].id;
+  const external=r.external || [];
+  if(r.maps_url)document.getElementById('towMaps').href=r.maps_url;
+  document.getElementById('towExternalList').innerHTML=external.map(g=>externalBusinessCard(g)).join('');
+  document.getElementById('towExternalStatus').textContent=(external.length?external.length+' listings · '+(r.source || 'Map provider'):'No live towing listings returned. Try Google Maps or the helplines below.')+(r.notice?' '+r.notice:'');
+  updateTowEstimate();
+}
+function updateTowEstimate(){
+  const g=providersCache.find(x=>x.id===Number(val('towGarageId')));
+  document.getElementById('towSubmit').disabled=!g;
+  document.getElementById('towEstimate').textContent=g?`${g.is_demo?'Demo partner · ':''}${g.distance_km} km straight-line · estimated charge ${fmtINR(g.estimated_towing_charge)} · rough ETA ${g.eta_mins} min (not live traffic). Dispatch only after acceptance.`:'No local partner selected. Use the contact options and helplines.';
 }
 
 async function submitTowing(e) {
   e.preventDefault();
-  if (!val('towGarageId')) return toast('No towing-enabled garage selected.', 'error');
+  if(towLat==null || towLng==null || !providersCache.some(g=>g.id===Number(val('towGarageId'))))return toast('Confirm pickup and select a local towing partner first.','error');
   const fd = new FormData();
   if (val('towVehicleId')) fd.append('vehicle_id', val('towVehicleId'));
   fd.append('emergency_type', val('towEmergency'));
@@ -146,7 +210,7 @@ async function submitTowing(e) {
   const res = await api('/api/towing/requests', fd, 'POST');
   toast(res.message || 'Submitted', res.success ? 'success' : 'error');
   if (res.success) {
-    document.getElementById('towingForm').reset();
+    document.getElementById('towingForm').reset();clearTowSelection();
     loadMyTowing();
   }
 }

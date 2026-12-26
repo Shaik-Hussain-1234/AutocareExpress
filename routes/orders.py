@@ -1,8 +1,8 @@
 import json
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
-from flask import Blueprint, jsonify, request, session
-from auth_utils import generate_code, log_audit, login_required, sanitize
+from flask import Blueprint, current_app, jsonify, request, session
+from auth_utils import generate_code, log_audit, login_required, sanitize, validate_phone
 from extensions import db
 from models import (
     CartItem,
@@ -16,7 +16,7 @@ from models import (
     Shipment,
     ShipmentEvent,
     ShoppingCart,
-    WarrantyRecord,
+    WarrantyRecord, Payment,
 )
 from services.notification_service import notify_user
 
@@ -61,6 +61,13 @@ def api_create_order():
     coupon_code = sanitize(data.get("coupon_code", "")).upper() or None
     pay_method = sanitize(data.get("payment_method", "razorpay")).lower()
 
+    address=data.get("shipping_address") or {}
+    if not isinstance(address,dict) or any(not str(address.get(k,"")).strip() for k in ("name","phone","line1","city","pincode")) or not validate_phone(str(address["phone"])) or not str(address["pincode"]).isdigit() or len(str(address["pincode"]))!=6:
+        return jsonify(success=False,message="Complete delivery address, mobile and six-digit pincode required"),400
+    if pay_method=="cod" and not current_app.config.get("ALLOW_OFFLINE_PAYMENTS"):
+        return jsonify(success=False,message="Online payment only. Cash on delivery is disabled."),400
+    if pay_method not in ("online","cashfree","razorpay","card","upi","netbanking","cod"):
+        return jsonify(success=False,message="Unsupported payment method"),400
     sub = Decimal("0.00")
     tax = Decimal("0.00")
     order_items = []
@@ -77,7 +84,8 @@ def api_create_order():
         sub += lsub
         tax += ltax
         sellers.add(p.seller_id)
-        p.stock_quantity -= ci.quantity
+        if not Product.query.filter(Product.id==p.id,Product.stock_quantity>=ci.quantity).update({Product.stock_quantity:Product.stock_quantity-ci.quantity},synchronize_session=False):
+            db.session.rollback();return jsonify(success=False,message="Insufficient stock"),409
         db.session.add(InventoryLog(product_id=p.id, change_qty=-ci.quantity, reason="Order placed"))
         warr_exp = (datetime.now(timezone.utc).date() + timedelta(days=30 * p.warranty_months)).isoformat() if p.warranty_months else None
         order_items.append(OrderItem(
@@ -86,6 +94,8 @@ def api_create_order():
             warranty_months=p.warranty_months, warranty_expiry=warr_exp,
         ))
 
+    if pay_method=="cod" and len(sellers)!=1:
+        db.session.rollback();return jsonify(success=False,message="For cash on delivery, order parts from one seller at a time."),400
     discount = Decimal("0.00")
     if coupon_code:
         cp = Coupon.query.filter_by(code=coupon_code, is_active=True).first()
@@ -118,10 +128,13 @@ def api_create_order():
         db.session.add(sh)
         db.session.flush()
         db.session.add(ShipmentEvent(shipment_id=sh.id, stage="Order placed", description="Order received by seller", source="seller_managed"))
-        notify_user(sid, f"New spare parts order {o.order_number} received.", "order", "New Order", "/seller/dashboard")
 
+
+    if pay_method=="cod":
+        db.session.add(Payment(payment_ref=generate_code("PAY"),user_id=uid,entity_type="order",entity_id=o.id,merchant_user_id=next(iter(sellers)),gateway="offline",amount=total,status="pending_offline",is_test_mode=False))
     CartItem.query.filter_by(cart_id=cart.id).delete()
     db.session.commit()
+    for sid in sellers: notify_user(sid,f"New spare parts order {o.order_number} received.","order","New Order","/seller/dashboard")
     notify_user(uid, f"Order {o.order_number} placed (₹{total:,.2f}).", "order", "Order Placed", "/orders")
     return jsonify({"success": True, "message": f"Order {o.order_number} placed", "data": _serialize_order(o)}), 201
 
@@ -166,7 +179,20 @@ def api_cancel_order(oid):
     o = Order.query.filter_by(id=oid, user_id=session["user_id"]).first()
     if not o:
         return jsonify({"success": False, "message": "Order not found"}), 404
+    if o.order_status=="cancelled": return jsonify(success=True,message="Order already cancelled")
+    if o.order_status not in ("placed","confirmed") or o.payment_status=="paid" or any(sh.current_stage not in ("Order placed","Payment confirmed","Seller confirmed","Order processing") for sh in o.shipments):
+        return jsonify(success=False,message="Order cannot be cancelled here; contact the seller for assistance"),409
+    from services.payment_service import cancel_pending_attempt
+    try:cancel_pending_attempt(session["user_id"],"order",o.id)
+    except ValueError as exc:
+        db.session.rollback();return jsonify(success=False,message=str(exc)),409
+    for item in o.items:
+        if item.product_id:
+            Product.query.filter_by(id=item.product_id).update({Product.stock_quantity:Product.stock_quantity+item.quantity},synchronize_session=False)
+            db.session.add(InventoryLog(product_id=item.product_id,change_qty=item.quantity,reason="Order cancelled"))
+    Payment.query.filter_by(entity_type="order",entity_id=o.id,status="pending_offline").update({"status":"cancelled"})
     o.order_status = "cancelled"
+    o.payment_status = "cancelled"
     db.session.commit()
     return jsonify({"success": True, "message": "Order cancelled"})
 
@@ -178,6 +204,8 @@ def api_request_return(oid):
     if not o:
         return jsonify({"success": False, "message": "Order not found"}), 404
     data = request.get_json() or {}
+    if o.order_status != "delivered": return jsonify(success=False,message="Only delivered orders can be returned"),409
+    if ReturnRequest.query.filter_by(order_id=o.id,user_id=session["user_id"]).first(): return jsonify(success=False,message="Return already requested"),409
     rr = ReturnRequest(
         order_id=o.id, user_id=session["user_id"],
         seller_id=o.items[0].seller_id if o.items else None,
@@ -199,4 +227,5 @@ def api_my_returns():
 
 @orders_bp.route("/api/webhooks/shiprocket", methods=["POST"])
 def api_shiprocket_webhook():
-    return jsonify({"success": True})
+    # Explicitly unavailable until a verified courier integration is installed.
+    return jsonify(success=False,message="Courier integration not configured; use seller-managed tracking"),501

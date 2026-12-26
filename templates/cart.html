@@ -45,8 +45,8 @@
 
         <label class="form-label small fw-semibold">Payment Method</label>
         <select class="form-select form-select-sm mb-3" id="payMethod">
-          <option value="razorpay">Razorpay Test Mode (UPI / Card / NetBanking)</option>
-          <option value="cod">Cash on Delivery (COD)</option>
+          <option value="online">Secure online checkout (UPI / Card / Net Banking)</option>
+          {% if config.ALLOW_OFFLINE_PAYMENTS %}<option value="cod">Cash on Delivery (COD)</option>{% endif %}
         </select>
 
         <button class="btn btn-primary w-100 rounded-pill py-2 fw-bold" id="checkoutBtn" onclick="placeOrder()">Place Order & Proceed</button>

@@ -68,7 +68,7 @@ async function submitLogin(e) {
   if (res.success) {
     showAlert(res.message, 'success');
     const nextUrl = new URLSearchParams(location.search).get('next');
-    const dest = nextUrl || res.data?.redirect || '/dashboard';
+    const dest = (nextUrl && /^\/(?![\/\\])/.test(nextUrl) ? nextUrl : null) || res.data?.redirect || '/dashboard';
     setTimeout(() => { location.href = dest; }, 600);
   } else {
     showAlert(res.message || 'Login failed', 'error');

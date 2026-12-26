@@ -1,6 +1,7 @@
 import json
 import os
-from datetime import datetime, timezone
+from functools import lru_cache
+from datetime import datetime, timezone, date
 from decimal import Decimal
 from extensions import db
 from models import ComponentHealthRecord, MaintenancePrediction, MaintenanceRecord, MaintenanceRule, Vehicle
@@ -126,7 +127,7 @@ def compute_predictions(vehicle_id: int) -> list:
     health = calculate_health_score(vehicle_id)
     preds = []
     for item in health.get("breakdown", []):
-        urgency = "Overdue" if item["status"] == "red" else ("Due Soon" if item["status"] == "yellow" else "OK")
+        urgency = "Overdue" if item["status"] == "red" else ("Due Soon" if item["status"] == "yellow" else ("Unknown" if item["status"]=="grey" else "OK"))
         preds.append({
             "component": item["component"],
             "title": item["component_label"],
@@ -139,18 +140,45 @@ def compute_predictions(vehicle_id: int) -> list:
     return preds
 
 
+@lru_cache(maxsize=1)
+def _load_models():
+    import joblib
+    base=os.path.join(BASE_DIR,"ml","models")
+    return joblib.load(os.path.join(base,"maintenance_classifier.joblib")),joblib.load(os.path.join(base,"maintenance_regressor.joblib"))
+
+def infer_general_maintenance(vehicle_id):
+    """Experimental schedule-trained models: advisory, not physical diagnosis."""
+    import pandas as pd
+    from flask import current_app
+    v=db.session.get(Vehicle,vehicle_id)
+    if not v or not v.last_service_date or not v.current_odometer:
+        return {"status":"insufficient_data","message":"Add the last service date, odometer and service history to enable model inference."}
+    try:
+        days=(date.today()-date.fromisoformat(v.last_service_date[:10])).days
+        if days<0 or v.current_odometer < (v.last_service_odometer or 0):raise ValueError("Invalid recorded service data")
+        freq={"light":"low","heavy":"high"}.get(v.driving_frequency,v.driving_frequency or "moderate")
+        fuel=v.fuel_type or "petrol"
+        features={"vehicle_age_years":max(0,date.today().year-v.mfg_year),"total_km":v.current_odometer,"km_since_last_service":max(0,v.current_odometer-(v.last_service_odometer or 0)),"days_since_last_service":days,"fuel_type":fuel,"driving_frequency":freq,"previous_replacements":MaintenanceRecord.query.filter_by(vehicle_id=v.id).filter(MaintenanceRecord.parts_replaced.isnot(None),MaintenanceRecord.parts_replaced!="").count(),"reported_symptoms_count":0,"mechanic_flagged_issues":min(3,ComponentHealthRecord.query.filter_by(vehicle_id=v.id,status="red").count()),"manufacturer_interval_km":15000 if fuel=="electric" else 10000}
+        X=pd.DataFrame([features])
+        cls,reg=_load_models()
+        label=int(cls.predict(X)[0]); remaining=max(0,int(reg.predict(X)[0]))
+        return {"status":"model_inference","urgency":["Up to date","Recommended soon","Urgent / overdue"][label],"remaining_km":remaining,
+            "confidence":round(float(max(cls.predict_proba(X)[0])),3),"source":"Experimental schedule-trained classifier and regressor","model_version":get_ml_metadata().get("model_version"),"limitations":"Schedule-derived data, no sensor readings or real fleet validation. Confirm with a mechanic."}
+    except Exception:
+        current_app.logger.exception("Maintenance inference unavailable")
+        return {"status":"rule_fallback","message":"Model inference unavailable; schedule and inspection guidance remains active."}
+
 def run_ml_prediction_for_vehicle(vehicle_id: int) -> list:
     preds = compute_predictions(vehicle_id)
+    ml=infer_general_maintenance(vehicle_id)
     MaintenancePrediction.query.filter_by(vehicle_id=vehicle_id).delete()
     for p in preds:
+        if p["component"]=="general":
+            p["model_assessment"]=ml
         if p["status"] in ("red", "yellow"):
-            db.session.add(MaintenancePrediction(
-                vehicle_id=vehicle_id,
-                component=p["component"],
-                urgency=p["urgency"],
-                estimated_cost=Decimal(str(p["estimated_cost"] or 0)),
-                explanation=p["explanation"],
-                model_version=get_ml_metadata().get("model_version", "schedule-ml-v1"),
-            ))
+            db.session.add(MaintenancePrediction(vehicle_id=vehicle_id,component=p["component"],urgency=p["urgency"],estimated_cost=Decimal(str(p["estimated_cost"] or 0)),explanation=p["explanation"],model_version="schedule-rules-v1"))
+    if ml["status"]=="model_inference":
+        v=db.session.get(Vehicle,vehicle_id)
+        db.session.add(MaintenancePrediction(vehicle_id=vehicle_id,component="experimental_ml_general",urgency=ml["urgency"],predicted_due_km=v.current_odometer+ml["remaining_km"],explanation=ml["limitations"],model_version=ml["model_version"]))
     db.session.commit()
     return preds

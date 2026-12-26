@@ -148,10 +148,15 @@ def health_check():
     from extensions import db
     from sqlalchemy import text
     try:
-        db.session.execute(text("SELECT 1"))
-        return jsonify({"status": "healthy", "database": "connected"})
+        db.session.execute(text("SELECT id FROM users LIMIT 1"))
+        db.session.execute(text("SELECT id FROM reward_transactions LIMIT 1"))
+        from flask import current_app
+        return jsonify({"status":"healthy","database":"connected","build":current_app.config["BUILD_ID"]})
     except Exception as exc:
-        return jsonify({"status": "unhealthy", "error": str(exc)}), 500
+        db.session.rollback()
+        from flask import current_app
+        current_app.logger.exception("Database health check failed")
+        return jsonify({"status": "unhealthy", "database": "unavailable"}), 503
 
 
 @pages_bp.route("/manifest.json")

@@ -9,7 +9,7 @@ FIELDS = ",".join("places." + field for field in (
     "id", "displayName", "formattedAddress", "location", "rating",
     "userRatingCount", "nationalPhoneNumber", "websiteUri",
     "googleMapsUri", "currentOpeningHours", "businessStatus", "attributions",
-))
+)) + ",nextPageToken"
 
 
 def geocode_address(address):
@@ -33,9 +33,9 @@ def geocode_address(address):
         return None
     def component(kind):
         return next((item.get("longText", "") for item in components if kind in item.get("types", [])), "")
-    return {"label": address, "lat": coords["latitude"], "lng": coords["longitude"],
+    return {"label": result.get("formattedAddress") or address, "requested_label": address, "lat": coords["latitude"], "lng": coords["longitude"],
             "city": component("locality") or component("administrative_area_level_2"),
-            "pincode": component("postal_code"), "source": "google_geocode",
+            "pincode": component("postal_code"), "state": component("administrative_area_level_1"), "source": "google_geocode",
             "partial_match": False}
 
 
@@ -46,21 +46,20 @@ def nearby_places(lat, lng, radius_km, kind="repair", query=""):
         raise RuntimeError("Google Maps integration not configured")
     circle = {"center": {"latitude": lat, "longitude": lng},
               "radius": max(100, min(50000, radius_km * 1000))}
-    if kind == "parts" or query:
-        term = ("automotive spare parts store" if kind == "parts" else "car repair workshop")
-        body = {"textQuery": f"{query} {term}".strip(), "locationBias": {"circle": circle},
-                "rankPreference": "DISTANCE", "pageSize": 20, "regionCode": "IN"}
-        endpoint = "searchText"
-    else:
-        body = {"includedTypes": ["car_repair"], "locationRestriction": {"circle": circle},
-                "maxResultCount": 20, "rankPreference": "DISTANCE", "regionCode": "IN"}
-        endpoint = "searchNearby"
-    response = requests.post(PLACES_ENDPOINT + endpoint, json=body,
-                             headers={"X-Goog-Api-Key": key, "X-Goog-FieldMask": FIELDS},
-                             timeout=8)
-    response.raise_for_status()
+    term={"parts":"automotive spare parts store","showroom":"car dealership and authorized service centre","repair":"car repair workshop and car service centre","towing":"vehicle towing service and tow truck"}.get(kind,"car repair workshop")
+    body={"textQuery":f"{query} {term}".strip(),"locationBias":{"circle":circle},"rankPreference":"DISTANCE","pageSize":20,"regionCode":"IN"}
+    places=[]; seen_tokens=set()
+    # The provider controls result count. Read each available page (Maps Text Search currently returns up to three).
+    while True:
+        response=requests.post(PLACES_ENDPOINT+"searchText",json=dict(body),headers={"X-Goog-Api-Key":key,"X-Goog-FieldMask":FIELDS},timeout=8)
+        response.raise_for_status(); payload=response.json()
+        places.extend(payload.get("places",[]))
+        token=payload.get("nextPageToken")
+        if not token or token in seen_tokens:break
+        seen_tokens.add(token);body["pageToken"]=token
+        if len(seen_tokens)>=5:break
     rows = []
-    for p in response.json().get("places", []):
+    for p in places:
         if p.get("businessStatus") in ("CLOSED_PERMANENTLY", "CLOSED_TEMPORARILY"):
             continue
         pos = p.get("location") or {}
@@ -77,5 +76,5 @@ def nearby_places(lat, lng, radius_km, kind="repair", query=""):
                      "rating_count": p.get("userRatingCount"), "open_now": (p.get("currentOpeningHours") or {}).get("openNow"),
                      "attributions": p.get("attributions", []), "source": "google",
                      "is_registered": False, "is_verified": False,
-                     "category_label": "Spare parts store" if kind == "parts" else "External workshop"})
+                     "category_label": "Spare parts store" if kind == "parts" else "Showroom / service centre" if kind == "showroom" else "External towing business" if kind=="towing" else "External workshop"})
     return sorted({row["id"]: row for row in rows if row["name"]}.values(), key=lambda row: row["distance_km"])

@@ -4,6 +4,7 @@ from flask import Blueprint, current_app, jsonify, request, send_file, session
 from auth_utils import log_audit, login_required, sanitize, validate_email, validate_phone, validate_reg_number
 from extensions import db
 from models import (
+    SERVICE_STAGES,
     DamageDetectionReport,
     Invoice,
     MaintenanceRecord,
@@ -44,10 +45,32 @@ def api_customer_dashboard():
 
     active_bookings = [b for b in bookings if b.status not in ("Service completed", "Cancelled", "Rejected")]
     active_orders = [o for o in orders if o.order_status not in ("delivered", "cancelled", "refunded")]
-    pending_payments = sum(float(b.final_amount or b.estimated_amount or 0) for b in bookings if b.payment_status != "Paid") + \
-                       sum(float(o.total_amount or 0) for o in orders if o.payment_status != "paid" and o.payment_method != "cod")
-    svc_spend = sum(float(b.final_amount or 0) for b in bookings if b.payment_status == "Paid")
-    parts_spend = sum(float(o.total_amount or 0) for o in orders if o.payment_status == "paid")
+    from models import Payment
+    all_payments = Payment.query.filter_by(user_id=uid).order_by(Payment.created_at.desc(),Payment.id.desc()).all()
+    # An unpaid estimate is not a payment attempt. Exclude cancelled/rejected
+    # references, stale duplicated attempts and paid/refunded references.
+    targets={("booking",b.id):b for b in bookings}
+    targets.update({("order",o.id):o for o in orders})
+    targets.update({("towing",t.id):t for t in towing})
+    closed={"cancelled","rejected","cancelled or unavailable","refunded"}
+    paid_refs={(p.entity_type,p.entity_id) for p in all_payments if p.status=="paid"}
+    pending_refs={}
+    for p in all_payments:
+        key=(p.entity_type,p.entity_id);target=targets.get(key)
+        if target is None or key in paid_refs or p.status not in ("created","pending_offline"):continue
+        state=getattr(target,"order_status",getattr(target,"status","")).lower()
+        if state in closed or str(target.payment_status).lower() in ("paid","refunded","cancelled"):continue
+        pending_refs.setdefault(key,p)
+    pending_payments=sum(float(p.amount or 0) for p in pending_refs.values())
+    paid_payments=[p for p in all_payments if p.status=="paid"]
+    svc_spend=sum(float(p.paid_amount or 0) for p in paid_payments if p.entity_type=="booking")
+    parts_spend=sum(float(p.paid_amount or 0) for p in paid_payments if p.entity_type=="order")
+    previous_payments=sum(float(p.paid_amount or 0) for p in paid_payments)
+    def payment_row(p):
+        return {"id":p.id,"reference":p.payment_ref,"entity_type":p.entity_type,"entity_id":p.entity_id,
+                "amount":float(p.paid_amount if p.status=="paid" else p.amount),"status":p.status,
+                "gateway":p.gateway,"is_test_mode":p.is_test_mode,
+                "created_at":p.created_at.isoformat() if p.created_at else None}
 
     primary_v = vehicles[0] if vehicles else None
     health = calculate_health_score(primary_v.id) if primary_v else {"overall_score": None, "breakdown": []}
@@ -59,22 +82,32 @@ def api_customer_dashboard():
     cutoff = (datetime.now(timezone.utc).date() + timedelta(days=30)).isoformat()
     for v in vehicles:
         if v.insurance_expiry and v.insurance_expiry <= cutoff:
-            reminders.append({"type": "Insurance", "vehicle": f"{v.brand} {v.model} ({v.reg_number})", "date": v.insurance_expiry})
+            reminders.append({"type": "Insurance", "vehicle": f"{v.brand} {v.model} ({v.reg_number})", "date": v.insurance_expiry, "expiry_date": v.insurance_expiry, "expired": v.insurance_expiry < datetime.now(timezone.utc).date().isoformat()})
         if v.puc_expiry and v.puc_expiry <= cutoff:
-            reminders.append({"type": "PUC", "vehicle": f"{v.brand} {v.model} ({v.reg_number})", "date": v.puc_expiry})
+            reminders.append({"type": "PUC", "vehicle": f"{v.brand} {v.model} ({v.reg_number})", "date": v.puc_expiry, "expiry_date": v.puc_expiry, "expired": v.puc_expiry < datetime.now(timezone.utc).date().isoformat()})
 
+    from services.rewards_service import wallet
     return jsonify({
         "success": True,
         "data": {
-            "user": u.to_dict(),
+            "user": u.to_dict(), "customer": u.to_dict(), "rewards": wallet(uid),
+            "counts": {"vehicles": len(vehicles), "active_bookings": len(active_bookings), "active_orders": len(active_orders), "pending_payments": round(pending_payments, 2), "previous_payments": round(previous_payments,2), "open_tickets": sum(t.status.lower() not in ("closed", "resolved") for t in tickets)},
+            "expenditure": {"service_total": round(svc_spend,2), "parts_total": round(parts_spend,2)},
+            "vehicle_health": [{"vehicle_id": v.id, "vehicle_name": f"{v.brand} {v.model}", "name": f"{v.brand} {v.model}", "reg_number": v.reg_number, "odometer": v.current_odometer or 0,
+                  "score": (vh := calculate_health_score(v.id))["overall_score"], "overdue_count": vh["status_counts"].get("red",0), "due_soon_count": vh["status_counts"].get("yellow",0), "color": "#16845b" if (vh["overall_score"] or 0) >= 70 else "#b45309"} for v in vehicles],
+            "active_bookings": [{"id": b.id, "booking_code": b.booking_code, "garage_name": b.garage.name if b.garage else "", "status": b.status, "scheduled_date": b.scheduled_date,"time_slot": b.time_slot,"progress_pct": round((SERVICE_STAGES.index(b.status)+1)*100/len(SERVICE_STAGES)) if b.status in SERVICE_STAGES else 0,"final_amount": float(b.final_amount or b.estimated_amount or 0),"payment_status": b.payment_status} for b in active_bookings],
+            "active_towing": [{"id": t.id, "towing_code":t.towing_code,"current_status":t.status,"emergency_type":t.emergency_type,"garage_name":t.garage.name if t.garage else ""} for t in towing if t.status not in ("Towing completed","Cancelled or unavailable")],
             "vehicles": [v.to_dict() for v in vehicles],
             "active_bookings_count": len(active_bookings),
             "active_orders_count": len(active_orders),
             "pending_payments": round(pending_payments, 2),
+            "previous_payments": round(previous_payments,2),
+            "payment_history":[payment_row(p) for p in paid_payments[:8]],
+            "pending_payment_attempts":[payment_row(p) for p in pending_refs.values()],
             "total_service_spend": round(svc_spend, 2),
             "total_parts_spend": round(parts_spend, 2),
             "health_summary": health,
-            "upcoming_maintenance": upcoming[:4],
+            "upcoming_maintenance": [{**p, "vehicle_name": f"{primary_v.brand} {primary_v.model}", "action": p["explanation"]} for p in upcoming[:4]],
             "recommended_parts": rec_parts,
             "expiry_reminders": reminders,
             "recent_bookings": [{
@@ -89,7 +122,7 @@ def api_customer_dashboard():
                 "id": t.id, "towing_code": t.towing_code, "status": t.status, "emergency_type": t.emergency_type,
             } for t in towing[:4]],
             "notifications": [{"id": n.id, "title": n.title, "message": n.message, "is_read": n.is_read} for n in notifs],
-            "recent_invoices": [{"id": i.id, "invoice_number": i.invoice_number, "total_amount": float(i.total_amount)} for i in invoices],
+            "recent_invoices": [{"id": i.id, "invoice_number": i.invoice_number, "total_amount": float(i.total_amount), "entity_type": i.entity_type, "payment_status": "Paid"} for i in invoices],
             "support_tickets": [{"id": t.id, "subject": t.subject, "status": t.status} for t in tickets],
         },
     })
@@ -201,6 +234,9 @@ def api_update_vehicle(vid):
             setattr(v, fld, sanitize(data[fld]) or None)
     if "current_odometer" in data:
         v.current_odometer = max(0, int(data["current_odometer"] or 0))
+    if "last_service_odometer" in data:v.last_service_odometer=max(0,int(data["last_service_odometer"] or 0))
+    if v.last_service_odometer and v.last_service_odometer>v.current_odometer:
+        db.session.rollback();return jsonify(success=False,message="Last service odometer cannot exceed current odometer"),400
     if "mfg_year" in data and data["mfg_year"]:
         v.mfg_year = int(data["mfg_year"])
     if data.get("is_primary"):

@@ -17,9 +17,27 @@ from models import (
     Vehicle,
 )
 from services.notification_service import notify_user
-from services.storage_service import save_public_image
+from services.storage_service import save_private_image
 
 bookings_bp = Blueprint("bookings", __name__)
+SLOTS = ("09:00 AM","11:00 AM","02:00 PM","04:00 PM")
+CLOSED = ("Cancelled","Rejected","Service completed")
+
+def _slot(garage_id, day, time):
+    slot=AppointmentSlot.query.filter_by(garage_id=garage_id,slot_date=day,slot_time=time).first()
+    if not slot:
+        count=ServiceBooking.query.filter_by(garage_id=garage_id,scheduled_date=day,time_slot=time).filter(ServiceBooking.status.notin_(CLOSED)).count()
+        slot=AppointmentSlot(garage_id=garage_id,slot_date=day,slot_time=time,max_capacity=3,booked_count=count)
+        db.session.add(slot);db.session.flush()
+    return slot
+
+def reserve_slot(garage_id, day, time):
+    slot=_slot(garage_id,day,time)
+    return AppointmentSlot.query.filter(AppointmentSlot.id==slot.id,AppointmentSlot.booked_count<AppointmentSlot.max_capacity).update({AppointmentSlot.booked_count:AppointmentSlot.booked_count+1},synchronize_session=False)==1
+
+def release_slot(b):
+    AppointmentSlot.query.filter_by(garage_id=b.garage_id,slot_date=b.scheduled_date,slot_time=b.time_slot).filter(AppointmentSlot.booked_count>0).update({AppointmentSlot.booked_count:AppointmentSlot.booked_count-1},synchronize_session=False)
+
 
 
 def _serialize_booking(b: ServiceBooking) -> dict:
@@ -65,7 +83,13 @@ def api_services():
 @bookings_bp.route("/api/garages/<int:gid>/slots", methods=["GET"])
 def api_garage_slots(gid):
     dt = sanitize(request.args.get("date", ""))
-    slots = AppointmentSlot.query.filter_by(garage_id=gid, slot_date=dt).all()
+    try:
+        if datetime.strptime(dt,"%Y-%m-%d").date()<datetime.now(timezone.utc).date(): raise ValueError()
+    except ValueError:
+        return jsonify(success=False,message="Choose a valid future date"),400
+    if not db.session.get(Garage,gid):return jsonify(success=False,message="Garage not found"),404
+    slots=[_slot(gid,dt,t) for t in SLOTS]
+    db.session.commit()
     return jsonify({"success": True, "data": [{
         "time_slot": s.slot_time,
         "remaining": max(0, s.max_capacity - s.booked_count),
@@ -118,21 +142,24 @@ def api_create_booking():
         return jsonify({"success": False, "message": "Vehicle registration number is required"}), 400
 
     garage_id = int(data["garage_id"]) if data.get("garage_id") else None
-    garage = Garage.query.filter_by(id=garage_id, is_active=True).first() if garage_id else Garage.query.filter_by(is_active=True, is_available=True).first()
-    if not garage:
+    garage = Garage.query.filter_by(id=garage_id, is_active=True).first() if garage_id else None
+    if not garage or not garage.is_available:
         return jsonify({"success": False, "message": "No active garage found"}), 404
 
     service_mode = sanitize(str(data.get("service_mode", "garage_visit"))).lower()
     pickup_address = sanitize(str(data.get("pickup_address", "")))
+    if time_slot not in SLOTS or service_mode not in ("garage_visit","pickup_drop") or odometer < 0:
+        return jsonify(success=False,message="Invalid appointment slot or service mode"),400
     if service_mode == "pickup_drop" and not pickup_address:
         return jsonify({"success": False, "message": "Pickup address is required for Pickup & Drop"}), 400
 
-    slot = AppointmentSlot.query.filter_by(garage_id=garage.id, slot_date=sched_date[:10], slot_time=time_slot).first()
-    if slot and slot.booked_count >= slot.max_capacity:
+    existing=ServiceBooking.query.filter_by(user_id=uid,garage_id=garage.id,scheduled_date=sched_date[:10],time_slot=time_slot,vehicle_number=vehicle_no).filter(ServiceBooking.status.notin_(CLOSED)).first()
+    if existing: return jsonify(success=False,message="This vehicle already has a booking in that slot"),409
+    if not reserve_slot(garage.id,sched_date[:10],time_slot):
         return jsonify({"success": False, "message": "Selected slot is fully booked. Please choose another slot."}), 409
 
-    svcs = ServiceCatalog.query.filter(ServiceCatalog.id.in_(service_ids)).all()
-    if not svcs:
+    svcs = ServiceCatalog.query.filter(ServiceCatalog.id.in_(service_ids),ServiceCatalog.is_active.is_(True)).all()
+    if len(svcs) != len(set(service_ids)):
         return jsonify({"success": False, "message": "Selected services not found"}), 404
 
     est_total = sum(Decimal(str(s.base_price)) for s in svcs)
@@ -140,7 +167,7 @@ def api_create_booking():
     for f in files[:4]:
         if f and f.filename:
             try:
-                photo_paths.append("/" + save_public_image(f, subdir="bookings", max_mb=6))
+                photo_paths.append("/api/private-image/" + save_private_image(f, uid, subdir="bookings", max_mb=6))
             except ValueError as exc:
                 return jsonify({"success": False, "message": str(exc)}), 400
 
@@ -157,8 +184,6 @@ def api_create_booking():
     for s in svcs:
         db.session.add(ServiceBookingItem(booking_id=b.id, service_id=s.id, service_name=s.name, price=s.base_price, tax_rate=s.tax_rate))
     db.session.add(ServiceStatusHistory(booking_id=b.id, status="Booking submitted", notes="Booking created by customer", updated_by_user_id=uid))
-    if slot:
-        slot.booked_count += 1
     db.session.commit()
 
     notify_user(uid, f"Booking {bcode} submitted to {garage.name} for {b.scheduled_date}, {b.time_slot}. Awaiting mechanic confirmation.", "booking", "Booking Submitted", "/tracking")
@@ -209,11 +234,19 @@ def api_reschedule_booking(bid):
     b = ServiceBooking.query.filter_by(id=bid, user_id=session["user_id"]).first()
     if not b:
         return jsonify({"success": False, "message": "Booking not found"}), 404
-    data = request.get_json() or {}
-    if data.get("scheduled_date"):
-        b.scheduled_date = sanitize(data["scheduled_date"])[:10]
-    if data.get("time_slot"):
-        b.time_slot = sanitize(data["time_slot"])
+    from models import Payment
+    if b.status not in ("Booking submitted","Booking confirmed") or b.payment_status=="Paid" or Payment.query.filter_by(entity_type="booking",entity_id=b.id).filter(Payment.status.in_(("created","pending_offline"))).first():
+        return jsonify(success=False,message="This booking can no longer be rescheduled"),409
+    data=request.get_json(silent=True) or {}
+    day=str(data.get("scheduled_date",b.scheduled_date));time=str(data.get("time_slot",b.time_slot))
+    try:
+        if datetime.strptime(day,"%Y-%m-%d").date()<datetime.now(timezone.utc).date() or time not in SLOTS: raise ValueError()
+    except ValueError: return jsonify(success=False,message="Invalid appointment date or time"),400
+    if (day,time)!=(b.scheduled_date,b.time_slot):
+        if ServiceBooking.query.filter_by(user_id=b.user_id,garage_id=b.garage_id,scheduled_date=day,time_slot=time,vehicle_number=b.vehicle_number).filter(ServiceBooking.status.notin_(CLOSED)).first():
+            return jsonify(success=False,message="Duplicate appointment"),409
+        if not reserve_slot(b.garage_id,day,time): return jsonify(success=False,message="Slot full"),409
+        release_slot(b);b.scheduled_date=day;b.time_slot=time
     db.session.commit()
     notify_user(b.user_id, f"Booking {b.booking_code} rescheduled to {b.scheduled_date}, {b.time_slot}.", "booking", "Booking Rescheduled", "/tracking")
     if b.garage and b.garage.owner_user_id:
@@ -229,7 +262,12 @@ def api_cancel_booking(bid):
         return jsonify({"success": False, "message": "Booking not found"}), 404
     if b.status == "Cancelled":
         return jsonify(success=True, message="Booking already cancelled")
+    from models import Payment
+    if b.status not in ("Booking submitted","Booking confirmed") or b.payment_status=="Paid" or Payment.query.filter_by(entity_type="booking",entity_id=b.id).filter(Payment.status.in_(("created","pending_offline"))).first():
+        return jsonify(success=False,message="Contact the workshop to cancel this booking"),409
+    release_slot(b)
     b.status = "Cancelled"
+    b.payment_status = "Cancelled"
     db.session.add(ServiceStatusHistory(booking_id=b.id, status="Cancelled", notes="Cancelled by customer", updated_by_user_id=session["user_id"]))
     db.session.commit()
     notify_user(b.user_id, f"Booking {b.booking_code} cancelled.", "booking", "Booking Cancelled", "/tracking")
@@ -251,6 +289,8 @@ def api_respond_quotation(qid):
     decision = sanitize(data.get("decision", "")).lower()
     if decision not in ("approved", "rejected"):
         return jsonify({"success": False, "message": "Decision must be approved or rejected"}), 400
+    if q.status != "pending" or b.payment_status == "Paid" or b.status in CLOSED:
+        return jsonify(success=False,message="Quotation is no longer actionable"),409
     q.status = decision
     db.session.add(CustomerApproval(
         quotation_id=q.id, user_id=session["user_id"], decision=decision,

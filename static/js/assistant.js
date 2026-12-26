@@ -6,14 +6,14 @@
   const messages = byId('acAssistantMessages'), suggestions = byId('acAssistantSuggestions');
   const input = byId('acAssistantInput'), lang = byId('acAssistantLang'), vehicle = byId('acAssistantVehicle');
   const status = byId('acAssistantStatus'), send = byId('acAssistantSend');
-  let initialized = false, pending = false, authenticated = false, serial = 0;
+  let initialized = false, pending = false, authenticated = false, serial = 0, awaitingLocation=null;
   const copy = {
     en: {welcome:'Hello! I’m AutoCare Assistant. Ask about your vehicle, nearby garages, repair prices, bookings or spare parts.', placeholder:'Ask about your vehicle…', prompts:['Find nearby garages','My next service','Compare repair prices','Track my order'], note:'General guidance, not a certified diagnosis.', wait:'Looking up your request…'},
     hi: {welcome:'नमस्ते! मैं AutoCare Assistant हूँ। अपने वाहन, नज़दीकी गैरेज, सर्विस बुकिंग या स्पेयर पार्ट्स के बारे में पूछें।', placeholder:'अपने वाहन के बारे में पूछें…', prompts:['नज़दीकी गैरेज','मेरी बुकिंग','सर्विस कीमत','ऑर्डर स्टेटस'], note:'सामान्य जानकारी, प्रमाणित निदान नहीं।', wait:'जानकारी खोज रहे हैं…'},
     te: {welcome:'నమస్కారం! నేను AutoCare Assistant. మీ వాహనం, సమీప గ్యారేజీలు, సర్వీస్ బుకింగ్ లేదా పార్ట్స్ గురించి అడగండి.', placeholder:'మీ వాహనం గురించి అడగండి…', prompts:['సమీప గ్యారేజీలు','నా బుకింగ్','సర్వీస్ ధర','ఆర్డర్ స్టేటస్'], note:'సాధారణ సమాచారం; నిర్ధారిత నిర్ధారణ కాదు.', wait:'మీ అభ్యర్థనను పరిశీలిస్తున్నాము…'}
   };
-  const sourceLabels = {account_database:'Your account records',catalog_database:'AutoCare catalogue',safety:'Safety guidance',platform_navigation:'AutoCare navigation',local_knowledge:'Local knowledge',gemini_general:'Optional AI · general guidance',account_required:'Sign-in required'};
-  function safePath(url) { return typeof url === 'string' && /^\/(?!\/)/.test(url) && !url.includes('\\'); }
+  const sourceLabels = {account_database:'Your account records',catalog_database:'AutoCare catalogue',safety:'Safety guidance',platform_navigation:'AutoCare navigation',local_knowledge:'Local knowledge',gemini_general:'Optional AI · general guidance',account_required:'Sign-in required',live_locations:'Live location results'};
+  function safePath(url) { if(typeof url!=='string')return false; if(/^\/(?!\/)/.test(url) && !url.includes('\\'))return true; try{const u=new URL(url);return u.origin==='https://www.google.com' && u.pathname.startsWith('/maps/');}catch{return false;} }
   function addMessage(role, text, actions = [], source, createdAt) {
     const el = document.createElement('article');
     el.className = 'assistant-message assistant-' + role;
@@ -28,7 +28,7 @@
     const links = actions.filter(a => safePath(a.url) && typeof a.label === 'string').slice(0,6);
     if (links.length) {
       const row = document.createElement('div'); row.className = 'assistant-action-row';
-      links.forEach(a => { const link = document.createElement('a'); link.href = a.url; link.textContent = a.label; row.append(link); });
+      links.forEach(a => { const link = document.createElement('a'); link.href = a.url; if(a.url.startsWith("https://")){link.target="_blank";link.rel="noopener noreferrer";} link.textContent = a.label; row.append(link); });
       el.append(row);
     }
     messages.append(el);
@@ -46,7 +46,7 @@
     });
   }
   function newChat() {
-    serial++; messages.replaceChildren(); pending = false; send.disabled = false;
+    serial++; awaitingLocation=null; messages.replaceChildren(); pending = false; send.disabled = false;
     suggestions.hidden = false; updateLanguage();
     addMessage('bot', (copy[lang.value] || copy.en).welcome);
   }
@@ -112,10 +112,10 @@
     const typing = addMessage('bot',(copy[lang.value] || copy.en).wait);
     typing.classList.add('assistant-typing');
     status.textContent = 'Sending…';
-    const r = await api('/api/assistant/chat',{message, language:lang.value, vehicle_id:vehicle.value || null, external_ai:byId('acAssistantExternal').checked});
+    const r = await api('/api/assistant/chat',{message, language:lang.value, vehicle_id:vehicle.value || null, external_ai:byId('acAssistantExternal').checked,location:typeof getSavedLocation==="function"?getSavedLocation():null,followup:awaitingLocation});
     if (requestSerial !== serial) return;
     typing.remove();
-    if (r.success && r.data) addMessage('bot',r.data.reply,r.data.actions || [],r.data.source);
+    if (r.success && r.data) {awaitingLocation=r.data.source==='platform_navigation' && r.data.search_kind?r.data.search_kind:null;if(r.data.language && lang.value!==r.data.language){lang.value=r.data.language;updateLanguage();} addMessage('bot',r.data.reply,r.data.actions || [],r.data.source);}
     else { addMessage('bot',r.message || 'The assistant is unavailable. Please try again.'); input.value = message; }
     pending = false; send.disabled = false; status.textContent = (copy[lang.value] || copy.en).note; input.focus();
   }

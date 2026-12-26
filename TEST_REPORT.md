@@ -1,17 +1,13 @@
-# AutoCare Express – Automated Test Report
+# Verification of this update (26 December 2026)
+- Full Python regression: **27 passed, 3 subtests passed** (93.80 seconds). Warnings: pytest plugin deprecation; Flask-Limiter in-memory storage (replace with shared durable storage before scaling).
+- New integration coverage: manual location resolution, distant registered garage excluded, nearest towing search and helplines, Telugu and English assistant live-result formatting and location follow-up, Cashfree order creation/retry, signed webhook validation, wrong amount and unpaid order rejection, replay-safe payment/invoice, COD disabled.
+- Loyalty integration coverage: first paid completed service 300 points; later completed paid service 200; neither payment-only nor completion-only earns; duplicate status/verification does not add points twice; invalid and unaffordable tiers rejected; failed provider setup rolls back reservation; redeem 500 for INR 50 off; retry retains payment and discount; final PDF invoice amount/discount correct.
+- Existing coverage: authentication, role security, bookings/approval/workflow, towing, diagnostics, marketplace, invoices, Razorpay verification and previous cash receipt workflow with explicit offline-enabled test config.
+- Static validation: Python compileall, Node syntax checks for six changed page scripts (booking, nearby mechanics, roadside, payment, cart, customer dashboard) and all shared JS; pip check found no broken requirements.
+- Production smoke, Linux Python 3.12, Gunicorn 27.0.1 one worker, fresh SQLite temporary DB, production configuration with test-only credentials: /health healthy and database connected; HTTP 200 on /, /login, /register, /nearby-mechanics, /roadside, /health. Disabled unnecessary control socket to prevent platform permission warnings. This validates production-style boot, **not actual Render or PostgreSQL hosting**.
+- Not verified: actual Google Cloud/Cashfree/Razorpay/Twilio API round trips, live money, Render deployment, Windows launcher execution, real PostgreSQL database initialization, visual browser/device testing or production-scale load. The new tests use mocked provider responses; never mistake sample test data for actual local garage listings.
 
-- **Test Runner:** `.\venv\Scripts\python.exe -m pytest -v`
-- **Total Tests:** 7
-- **Passed:** 7
-- **Failed:** 0
-- **Skipped:** 0
-- **Execution Time:** 27.25s
-
-## Test Cases Executed
-1. `test_health_and_no_admin_routes`: Verified `/health` returns 200, `/admin` and `/api/admin/stats` return 404, and `admin` role registration returns 400.
-2. `test_rbac_and_cross_user_isolation`: Verified customer cannot access mechanic/seller dashboards (403) and second customer cannot access first customer's vehicle (404).
-3. `test_workflow_a_maintenance_booking_quotation_invoice`: Verified vehicle registration, 12-component health report, ML prediction, booking creation, mechanic acceptance, job card, quotation, customer approval, Razorpay test payment verification, and PDF invoice generation.
-4. `test_workflow_b_damage_detection_and_towing`: Verified OpenCV/YOLO damage analysis upload, towing provider discovery, towing request submission, mechanic acceptance, and vehicle delivery status update.
-5. `test_workflow_c_marketplace_order_shipment_and_assistant`: Verified spare parts listing, over-stock rejection (400), cart addition, order creation, payment verification, PDF invoice download, and multilingual assistant chat.
-6. `test_all_pages_render_without_500`: Verified all 12 public routes and 6 authenticated routes return HTTP 200 without template or server errors.
-7. `test_strong_password_and_location_and_catalog_scale`: Verified weak password rejection (400), reverse geocoding endpoint (`/api/geocode/reverse`), radius-filtered nearby garages (`/api/garages?lat=...&lng=...&max_distance=15`), and 60+ seeded demo marketplace products.
+## Build autocare-20261226-r3 — current verification
+- Full suite: **28 passed, 3 subtests passed**, 2 warnings (pytest plugin deprecation and in-memory rate limiter), 109.16 seconds. Added regression for cancelled historical bookings and unpaid estimates excluded from pending totals; previous paid amount retained; active attempt counted; cancellation zeroes pending amount, restores reward once, prevents verification of cancelled payment, rejects cancellation of completed/hosted unresolved payment. Also checks mocked near/far towing result distances independently.
+- Fresh local Flask smoke: /health returned HTTP 200, build autocare-20261226-r3, database connected. Python compile and dependency check passed. Node syntax check passed on all three changed templates. DOM simulation verified typing Uppal clears prior Langar Houz location and uses newly resolved coordinates and default 10 km radius when searching, with external results displayed.
+- Chromium UI attempt could not run because the Chromium executable was absent from the environment; visual browser/Windows launcher tests remain unverified. Google/Cashfree/Razorpay live requests require configured merchant/map credentials; the provider tests use mocks. No Render deployment or real-money test performed.

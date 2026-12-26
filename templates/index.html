@@ -7,9 +7,9 @@
   <div class="premium-hero-photo"><img src="/static/images/premium-hero.webp" alt="Graphite performance sedan in a modern service studio" fetchpriority="high" width="1600" height="900"></div>
   <div class="premium-hero-inner container">
     <div class="premium-hero-copy">
-      <p class="premium-eyebrow"><span></span> Intelligent vehicle care</p>
-      <h1>Intelligent Care.<br><em>Effortless Mobility.</em></h1>
-      <p class="premium-hero-description">Expert servicing, personalised diagnostics and the right spare parts. One intelligent platform for every journey.</p>
+      <p class="premium-eyebrow"><span></span> AutoCare Express</p>
+      <h1>Your vehicle.<br><em>Better cared for.</em></h1>
+      <p class="premium-hero-description">Find workshops near you, understand your vehicle’s health, and book the right care — all in one place.</p>
       <div class="premium-hero-buttons">
         <a href="/booking" class="btn btn-primary premium-btn"><i class="fas fa-calendar-check"></i> Book a service <span aria-hidden="true">↗</span></a>
         <a href="/diagnostics" class="btn premium-glass-btn"><i class="fas fa-car"></i> Check vehicle health</a>
@@ -17,7 +17,7 @@
       <button type="button" class="premium-chat-cta" onclick="openAutoCareAssistant()"><i class="fas fa-wand-magic-sparkles"></i> Ask AutoCare Assistant <span aria-hidden="true">→</span></button>
     </div>
   </div>
-  <div class="premium-hero-caption">Care for the road ahead.</div>
+  
 </section>
 <section class="premium-quick-wrap">
   <div class="container">
@@ -71,7 +71,7 @@
 <section class="premium-section" id="nearbySection">
   <div class="container">
     <div class="premium-heading"><div><p class="premium-eyebrow dark">Find local care</p><h2>Better choices, closer to you.</h2><p id="homeGaragesSub">Set your service location to find and contact nearby workshops and compare actual quotations.</p></div><a href="/nearby-mechanics" class="btn btn-outline-primary premium-btn">Find nearby businesses ↗</a></div>
-    <div class="premium-nearby-controls" id="homeGoogleControls" hidden><span>External businesses · Google Maps / OpenStreetMap</span><select class="form-select form-select-sm" id="homeBusinessKind" aria-label="Nearby business type" onchange="loadHomeExternal()"><option value="repair">Repair garages</option><option value="parts">Spare parts stores</option></select></div>
+    <div class="premium-nearby-controls" id="homeGoogleControls" hidden><span>External businesses · Google Maps / OpenStreetMap</span><select class="form-select form-select-sm" id="homeBusinessKind" aria-label="Nearby business type" onchange="loadHomeExternal()"><option value="repair">Repair garages</option><option value="parts">Spare parts stores</option><option value="showroom">Showrooms and service centres</option></select></div>
     <div id="homeExternalStatus" class="small text-muted mb-2"></div>
     <div class="premium-garage-grid" id="homeExternalGrid"></div>
     <h3 class="premium-minor-heading">AutoCare partner workshops</h3>
@@ -179,7 +179,8 @@ async function loadHomeExternal() {
   const box = document.getElementById('homeExternalGrid'), info = document.getElementById('homeExternalStatus');
   const controls = document.getElementById('homeGoogleControls');
   if (!loc || loc.lat == null || loc.lng == null) {
-    controls.hidden = true; box.innerHTML = ''; info.textContent = 'Select your location to discover actual nearby businesses.'; return;
+    controls.hidden = true; box.innerHTML = ''; info.textContent = 'Select a GPS/address location to discover nearby businesses. ';
+    if(loc?.label){const link=document.createElement('a');link.href=googleSearchLink(loc);link.target='_blank';link.rel='noopener noreferrer';link.textContent='Search this area on Google Maps';info.append(link);}return;
   }
   controls.hidden = false; box.innerHTML=''; info.textContent = 'Searching nearby businesses…';
   const kind = val('homeBusinessKind') || 'repair';
@@ -190,7 +191,7 @@ async function loadHomeExternal() {
     const link = document.createElement('a'); link.href = googleSearchLink(loc,kind); link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = 'Open Google Maps'; info.append(link); return;
   }
   info.textContent = (r.data.length ? (r.source || 'External') + ' listings · straight-line distances · prices on request.' : 'No matching businesses within 10 km. Expand your search on the nearby page.') + (r.notice ? ' ' + r.notice : '');
-  box.innerHTML = r.data.slice(0,3).map(g => externalBusinessCard(g)).join('');
+  box.innerHTML = r.data.map(g => externalBusinessCard(g)).join('');
 }
 
 async function loadHomeGarages() {

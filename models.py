@@ -1058,3 +1058,16 @@ class AuditLog(db.Model):
     details_json = db.Column(db.Text, default="{}")
     ip_address = db.Column(db.String(50), nullable=True)
     created_at = db.Column(db.DateTime, default=utcnow)
+
+
+class RewardTransaction(db.Model):
+    """Immutable loyalty ledger: one award and one redemption per service booking."""
+    __tablename__="reward_transactions"
+    id=db.Column(db.Integer,primary_key=True)
+    user_id=db.Column(db.Integer,db.ForeignKey("users.id",ondelete="CASCADE"),nullable=False,index=True)
+    booking_id=db.Column(db.Integer,db.ForeignKey("service_bookings.id",ondelete="CASCADE"),nullable=False,index=True)
+    kind=db.Column(db.String(24),nullable=False)
+    points=db.Column(db.Integer,nullable=False)
+    discount=db.Column(db.Numeric(10,2),nullable=False,default=Decimal("0.00"))
+    created_at=db.Column(db.DateTime,nullable=False,default=utcnow)
+    __table_args__=(db.UniqueConstraint("booking_id","kind",name="uq_reward_booking_kind"),)

@@ -37,3 +37,12 @@
 - `POST /api/orders`, `GET /api/orders/my`, `POST /api/orders/<oid>/reorder|cancel|returns`
 - `GET /api/seller/dashboard`, `POST /api/seller/products`, `POST/PUT /api/seller/orders/<oid>/shipment`
 - `POST /api/payments/create-intent`, `POST /api/payments/verify`, `GET /api/invoices/<iid>/pdf`, `GET /api/invoices/verify/<token>`
+
+## Additional endpoints in the continuing update
+- GET /api/rewards: authenticated loyalty wallet, earning amounts, tiers and ledger history.
+- GET /api/payments/context?entity_type=booking&entity_id=ID: payable amount, reward eligibility, available online providers.
+- POST /api/payments/create-intent: accepts method cashfree/razorpay/online/demo and optional redeem_points for eligible final-service invoices; offline disabled by default.
+- POST /api/webhooks/cashfree: verify Cashfree signed webhook and provider payment details.
+- GET /api/towing/providers?lat=LAT&lng=LNG&radius=25&state=Telangana&external=true: nearby registered dispatch partners, external provider listings, helplines.
+- GET /api/roadside/helplines?state=Telangana: verified emergency and highway assistance numbers.
+- POST /api/assistant/chat: accepts message, language, optional location and nearby-search followup.

@@ -1,11 +1,12 @@
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from decimal import Decimal
 from flask import Blueprint, jsonify, request, session
 from auth_utils import generate_code, role_required, sanitize
 from extensions import db
 from models import (
-    ComponentHealthRecord,
+    Payment, ComponentHealthRecord,
+    RepairPhotograph, MaintenanceRule, User, MechanicProfile, SERVICE_STAGES, AppointmentSlot,
     Garage,
     JobCard,
     MaintenanceRecord,
@@ -34,33 +35,33 @@ def api_mechanic_dashboard():
         return jsonify({"success": True, "data": {"garage": None, "bookings": [], "towing": []}})
     bookings = ServiceBooking.query.filter_by(garage_id=g.id).order_by(ServiceBooking.created_at.desc()).all()
     towing = TowingRequest.query.filter_by(destination_garage_id=g.id).order_by(TowingRequest.created_at.desc()).all()
+    from routes.bookings import _serialize_booking
+    from routes.towing import _serialize_towing
+    u = db.session.get(User, session["user_id"])
+    mp = MechanicProfile.query.filter_by(user_id=u.id).first()
     earnings = sum(float(b.final_amount or 0) for b in bookings if b.payment_status == "Paid")
-    return jsonify({
-        "success": True,
-        "data": {
-            "garage": g.to_dict(),
-            "stats": {
-                "new_requests": sum(1 for b in bookings if b.status == "Booking submitted"),
-                "active_repairs": sum(1 for b in bookings if b.status not in ("Booking submitted", "Service completed", "Cancelled", "Rejected")),
-                "completed_services": sum(1 for b in bookings if b.status == "Service completed"),
-                "active_towing": sum(1 for t in towing if t.status not in ("Towing completed", "Cancelled or unavailable")),
-                "total_earnings": round(earnings, 2),
-                "rating": g.rating_avg,
-            },
-            "bookings": [{
-                "id": b.id, "booking_code": b.booking_code, "vehicle_number": b.vehicle_number,
-                "status": b.status, "scheduled_date": b.scheduled_date, "time_slot": b.time_slot,
-                "customer_name": b.customer.name if b.customer else "Customer",
-                "final_amount": float(b.final_amount or b.estimated_amount or 0),
-                "payment_status": b.payment_status,
-            } for b in bookings],
-            "towing": [{
-                "id": t.id, "towing_code": t.towing_code, "emergency_type": t.emergency_type,
-                "pickup_address": t.pickup_address, "status": t.status,
-                "estimated_charge": float(t.estimated_charge or 0),
-            } for t in towing],
-        },
-    })
+    stats = {
+        "new_requests": sum(b.status == "Booking submitted" for b in bookings),
+        "pending_inspections": sum(b.status in ("Booking confirmed","Initial inspection started") for b in bookings),
+        "active_repairs": sum(b.status not in ("Booking submitted","Service completed","Cancelled","Rejected") for b in bookings),
+        "completed_services": sum(b.status == "Service completed" for b in bookings),
+        "active_towing": sum(t.status not in ("Towing completed","Cancelled or unavailable") for t in towing),
+        "pending_approvals": sum(b.status == "Awaiting customer approval" for b in bookings),
+        "total_earnings": round(earnings,2), "rating":g.rating_avg,
+    }
+    days = [(datetime.now(timezone.utc).date()-timedelta(days=i)).isoformat() for i in range(6,-1,-1)]
+    cash={ (p.entity_type,p.entity_id):p.id for p in Payment.query.filter_by(merchant_user_id=u.id,status="pending_offline",gateway="offline").all() }
+    records=[]
+    for b in bookings:
+        jc=b.job_card
+        records.append({**_serialize_booking(b),"pending_cash_id":cash.get(("booking",b.id)),"customer_name":b.customer.name if b.customer else "Customer","customer_phone":b.customer.phone if b.customer else "",
+            "odometer_at_booking":b.odometer,"estimated_price":float(b.estimated_amount or 0),
+            "job_card": {"job_card_number":jc.job_card_number,"odometer_reading":jc.odometer_reading,"initial_condition":jc.initial_condition,"identified_issues":jc.identified_issues,"mechanic_notes":jc.mechanic_notes,
+                "photos":[{"image_path":p.image_path,"stage":p.stage_type} for p in RepairPhotograph.query.filter_by(booking_id=b.id).all()]} if jc else None})
+    tow_records=[{**_serialize_towing(t),"pending_cash_id":cash.get(("towing",t.id)),"current_status":t.status,"customer_name": db.session.get(User,t.user_id).name} for t in towing]
+    return jsonify(success=True,data={"garage":g.to_dict(),"mechanic":{"name":u.name},"verification_status":mp.verification_status if mp else "pending","stats":stats,"counts":stats,
+        "total_earnings":round(earnings,2),"rating_avg":g.rating_avg,"review_count":getattr(g,"rating_count",0),"bookings":records,"towing":tow_records,"towing_requests":tow_records,
+        "daily_stats":[{"date":day,"bookings":sum(b.created_at.date().isoformat()==day for b in bookings),"earnings":sum(float(b.final_amount or 0) for b in bookings if b.payment_status=="Paid" and b.updated_at.date().isoformat()==day)} for day in days]})
 
 
 @mechanic_bp.route("/api/mechanic/garage", methods=["GET", "PUT"])
@@ -91,6 +92,9 @@ def api_mechanic_accept_booking(bid):
         return jsonify({"success": False, "message": "Booking not found"}), 404
     if b.status == "Booking confirmed":
         return jsonify(success=True, message="Booking already accepted")
+    if b.status != "Booking submitted":
+        return jsonify(success=False,message="Only submitted bookings can be accepted"), 409
+    b.assigned_technician = sanitize((request.get_json(silent=True) or {}).get("technician_name", ""))
     b.status = "Booking confirmed"
     db.session.add(ServiceStatusHistory(booking_id=b.id, status="Booking confirmed", notes="Accepted by garage", updated_by_user_id=session["user_id"]))
     db.session.commit()
@@ -107,6 +111,10 @@ def api_mechanic_reject_booking(bid):
         return jsonify({"success": False, "message": "Booking not found"}), 404
     if b.status == "Rejected":
         return jsonify(success=True, message="Booking already rejected")
+    if b.status != "Booking submitted":
+        return jsonify(success=False,message="Only submitted bookings can be rejected"), 409
+    from routes.bookings import release_slot
+    release_slot(b)
     b.status = "Rejected"
     db.session.add(ServiceStatusHistory(booking_id=b.id, status="Rejected", notes="Rejected by garage", updated_by_user_id=session["user_id"]))
     db.session.commit()
@@ -123,10 +131,14 @@ def api_mechanic_update_status(bid):
         return jsonify({"success": False, "message": "Booking not found"}), 404
     data = request.get_json() or {}
     new_status = sanitize(data.get("status", ""))
-    if not new_status:
-        return jsonify({"success": False, "message": "Status is required"}), 400
+    if new_status not in SERVICE_STAGES:
+        return jsonify({"success": False, "message": "Invalid service stage"}), 400
     if b.status == new_status:
         return jsonify({"success": True, "message": "Status already current"})
+    if b.status in ("Cancelled","Rejected","Service completed") or (b.status in SERVICE_STAGES and SERVICE_STAGES.index(new_status) < SERVICE_STAGES.index(b.status)):
+        return jsonify(success=False,message="Invalid stage transition"), 409
+    if new_status in ("Repair approved","Spare parts arranged","Repair in progress","Repair completed","Quality inspection","Final billing","Ready for pickup or delivery","Vehicle delivered","Service completed") and any(q.status=="pending" for q in b.quotations):
+        return jsonify(success=False,message="Customer approval required before repair"), 409
     b.status = new_status
     db.session.add(ServiceStatusHistory(booking_id=b.id, status=new_status, notes=sanitize(data.get("notes", "")), updated_by_user_id=session["user_id"]))
     if new_status == "Service completed" and b.vehicle_id:
@@ -140,7 +152,10 @@ def api_mechanic_update_status(bid):
                 cost=b.final_amount or b.estimated_amount or 0, recorded_by_garage_id=g.id,
                 notes=f"Completed via booking {b.booking_code}",
             ))
+    from services.rewards_service import award_paid_completed
+    awarded=award_paid_completed(b) if new_status=="Service completed" else 0
     db.session.commit()
+    if awarded:notify_user(b.user_id,f"You earned {awarded} loyalty points for {b.booking_code}.","reward","Loyalty reward","/dashboard")
     notify_user(b.user_id, f"Booking {b.booking_code} status: {new_status}", "booking", new_status.title(), "/tracking", external=new_status in {"Inspection completed", "Ready for pickup or delivery", "Vehicle delivered", "Service completed"})
     return jsonify({"success": True, "message": "Status updated"})
 
@@ -180,6 +195,8 @@ def api_mechanic_quotation(bid):
     if not items:
         return jsonify({"success": False, "message": "At least one quotation item is required"}), 400
 
+    if b.status in ("Booking submitted","Rejected","Cancelled","Service completed","Awaiting customer approval") or Payment.query.filter_by(entity_type="booking",entity_id=b.id).filter(Payment.status.in_(("created","pending_offline","paid"))).first():
+        return jsonify(success=False,message="Booking is not available for a new quotation"),409
     q = RepairQuotation(booking_id=b.id, notes=sanitize(data.get("notes", "")), status="pending")
     db.session.add(q)
     db.session.flush()
@@ -189,6 +206,8 @@ def api_mechanic_quotation(bid):
         qty = max(1, int(it.get("quantity") or 1))
         up = Decimal(str(it.get("unit_price") or 0))
         gst = Decimal(str(it.get("gst_rate") or 18))
+        if not up.is_finite() or not gst.is_finite() or up<0 or up>1000000 or not 0<=gst<=28 or qty>1000:
+            db.session.rollback();return jsonify(success=False,message="Invalid quotation amount, quantity or GST"),400
         line_sub = up * qty
         line_tax = (line_sub * gst / Decimal("100")).quantize(Decimal("0.01"))
         line_tot = line_sub + line_tax
@@ -212,12 +231,16 @@ def api_mechanic_quotation(bid):
 @mechanic_bp.route("/api/mechanic/vehicles/<int:vid>/component-health", methods=["POST"])
 @role_required("mechanic")
 def api_mechanic_update_component_health(vid):
-    v = db.session.get(Vehicle, vid)
+    g = _my_garage()
+    assigned = ServiceBooking.query.filter_by(vehicle_id=vid, garage_id=g.id if g else -1).filter(ServiceBooking.status.notin_(("Cancelled","Rejected","Booking submitted","Service completed"))).first()
+    v = db.session.get(Vehicle, vid) if assigned else None
     if not v:
         return jsonify({"success": False, "message": "Vehicle not found"}), 404
     data = request.get_json() or {}
     comp = sanitize(data.get("component", "general"))
     status = sanitize(data.get("status", "green")).lower()
+    if status not in ("green","yellow","red","grey") or not MaintenanceRule.query.filter_by(component=comp).first():
+        return jsonify(success=False,message="Invalid component or condition"),400
     rec = ComponentHealthRecord.query.filter_by(vehicle_id=vid, component=comp).first()
     if not rec:
         rec = ComponentHealthRecord(vehicle_id=vid, component=comp)
@@ -227,3 +250,45 @@ def api_mechanic_update_component_health(vid):
     rec.last_inspection_date = datetime.now(timezone.utc).date().isoformat()
     db.session.commit()
     return jsonify({"success": True, "message": "Component health updated"})
+
+@mechanic_bp.route("/api/mechanic/bookings/<int:bid>/photos", methods=["POST"])
+@role_required("mechanic")
+def api_repair_photo(bid):
+    from services.storage_service import save_private_image
+    g=_my_garage()
+    b=ServiceBooking.query.filter_by(id=bid,garage_id=g.id if g else -1).first()
+    if not b: return jsonify(success=False,message="Booking not found"),404
+    stage=request.form.get("stage","before")
+    if stage not in ("before","during","after"): return jsonify(success=False,message="Invalid photo stage"),400
+    try: key=save_private_image(request.files.get("photo"), b.user_id, "repair")
+    except ValueError as e: return jsonify(success=False,message=str(e)),400
+    p=RepairPhotograph(booking_id=b.id,stage_type=stage,image_path=f"/api/private-image/{key}")
+    db.session.add(p);db.session.commit()
+    return jsonify(success=True,message="Repair photo saved"),201
+
+@mechanic_bp.route("/api/mechanic/bookings/<int:bid>/inspect", methods=["POST"])
+@role_required("mechanic")
+def api_inspect_booking(bid):
+    g=_my_garage()
+    b=ServiceBooking.query.filter_by(id=bid,garage_id=g.id if g else -1).first()
+    if not b or not b.vehicle_id: return jsonify(success=False,message="Booking with registered vehicle required"),404
+    if b.status in ("Booking submitted","Cancelled","Rejected","Service completed"): return jsonify(success=False,message="Accept booking before inspection"),409
+    data=request.get_json(silent=True) or {}
+    components=data.get("components",[])
+    if not isinstance(components,list) or not components: return jsonify(success=False,message="Select at least one component"),400
+    allowed={r.component for r in MaintenanceRule.query.all()}
+    for c in components:
+        if c.get("component") not in allowed or c.get("status") not in ("green","yellow","red","grey"): return jsonify(success=False,message="Invalid inspection component"),400
+    for c in components:
+        rec=ComponentHealthRecord.query.filter_by(vehicle_id=b.vehicle_id,component=c["component"]).first()
+        if not rec:
+            rec=ComponentHealthRecord(vehicle_id=b.vehicle_id,component=c["component"]);db.session.add(rec)
+        rec.status=c["status"];rec.condition_note=sanitize(c.get("condition","") + " " + c.get("action",""))[:255]
+        rec.last_inspection_date=datetime.now(timezone.utc).date().isoformat()
+        rec.assessment_source="Mechanic Inspection"
+        if c.get("replaced"):rec.last_replacement_date=rec.last_inspection_date
+    b.status="Inspection completed"
+    db.session.add(ServiceStatusHistory(booking_id=b.id,status=b.status,notes="Component inspection recorded",updated_by_user_id=session["user_id"]))
+    db.session.commit()
+    notify_user(b.user_id,f"Inspection for {b.booking_code} is complete.","booking","Inspection complete","/tracking")
+    return jsonify(success=True,message="Vehicle inspection saved")

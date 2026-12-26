@@ -1,0 +1,17 @@
+.git
+.env
+.env.*
+!.env.example
+venv
+.venv
+__pycache__
+**/__pycache__
+.pytest_cache
+*.db
+*.db-*
+*.sqlite*
+*.bak
+*.log
+logs
+private_storage
+static/uploads

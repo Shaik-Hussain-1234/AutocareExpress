@@ -57,6 +57,7 @@
 
             <div class="col-12 mt-3"><h6 class="fw-bold text-primary border-bottom pb-1">Service, Insurance & PUC</h6></div>
             <div class="col-md-4"><label class="form-label">Previous Service Date</label><input type="date" class="form-control" id="vLastSvcDate"></div>
+            <div class="col-md-4"><label class="form-label">Odometer at previous service (km)</label><input type="number" min="0" class="form-control" id="vLastSvcOdo" value="0"></div>
             <div class="col-md-4"><label class="form-label">Next Scheduled Service</label><input type="date" class="form-control" id="vNextSvcDate"></div>
             <div class="col-md-4"><label class="form-label">Insurance Provider</label><input class="form-control" id="vInsProvider" placeholder="HDFC ERGO, ICICI Lombard..."></div>
             <div class="col-md-4"><label class="form-label">Insurance Expiry</label><input type="date" class="form-control" id="vInsExpiry"></div>
@@ -277,6 +278,7 @@ function editVehicle(id) {
   document.getElementById('vPurchaseDate').value = v.purchase_date || '';
   document.getElementById('vPrefGarage').value = v.preferred_garage_id || '';
   document.getElementById('vLastSvcDate').value = v.last_service_date || '';
+  document.getElementById('vLastSvcOdo').value = v.last_service_odometer || 0;
   document.getElementById('vNextSvcDate').value = v.next_scheduled_service_date || '';
   document.getElementById('vInsProvider').value = v.insurance_provider || '';
   document.getElementById('vInsExpiry').value = v.insurance_expiry || '';
@@ -298,7 +300,7 @@ async function saveVehicle(e) {
     engine_cc: val('vEngineCc') ? Number(val('vEngineCc')) : null,
     current_odometer: Number(val('vOdometer') || 0), driving_frequency: val('vFreq'),
     purchase_date: val('vPurchaseDate'), preferred_garage_id: val('vPrefGarage') || null,
-    last_service_date: val('vLastSvcDate'), next_scheduled_service_date: val('vNextSvcDate'),
+    last_service_date: val('vLastSvcDate'), last_service_odometer: Number(val('vLastSvcOdo') || 0), next_scheduled_service_date: val('vNextSvcDate'),
     insurance_provider: val('vInsProvider'), insurance_expiry: val('vInsExpiry'),
     puc_expiry: val('vPucExpiry'), warranty_info: val('vWarrantyInfo'),
     is_primary: document.getElementById('vIsPrimary').checked,

@@ -30,3 +30,10 @@ def verify_provider(email):
             sp.verification_status = "verified"
     db.session.commit()
     click.echo(f"Verified provider {email}")
+
+@maintenance_cli.command("reminders")
+@with_appcontext
+def reminders():
+    from services.notification_service import run_scheduled_expiry_and_maintenance_reminders
+    run_scheduled_expiry_and_maintenance_reminders()
+    click.echo("Reminder check complete.")

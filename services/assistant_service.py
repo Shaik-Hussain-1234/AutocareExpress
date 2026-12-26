@@ -88,7 +88,7 @@ def _generic_gemini(message, lang, enabled):
         return None
 
 
-def generate_assistant_reply(message, language="en", user_id=None, role="customer", vehicle_id=None, external_ai=False):
+def generate_assistant_reply(message, language="en", user_id=None, role="customer", vehicle_id=None, external_ai=False, location=None, followup=None):
     q = message.casefold()
     lang = language if language in LANGS else "en"
     garage_link = action(tr(lang, "My Garage", "मेरे वाहन", "నా వాహనాలు"), "/garage")
@@ -108,6 +108,11 @@ def generate_assistant_reply(message, language="en", user_id=None, role="custome
             "सुरक्षा चेतावनी: सुरक्षित स्थान पर रुकें। गंभीर ब्रेक, ईंधन रिसाव, गर्म इंजन या दुर्घटना के बाद वाहन न चलाएं। धुआं या आग हो तो दूर जाएं और सुरक्षित होने पर आपातकालीन सेवा बुलाएं। पेशेवर सहायता लें।",
             "భద్రతా హెచ్చరిక: సురక్షితంగా వాహనం ఆపండి. తీవ్రమైన బ్రేక్ సమస్య, ఇంధన లీక్, వేడెక్కడం లేదా ప్రమాదం ఉంటే నడపవద్దు. పొగ లేదా మంట ఉంటే దూరంగా ఉండి అత్యవసర సహాయం పొందండి."), "safety", (towing_link,))
 
+    # Map-grounded responses, with explicit area taking priority over the saved location.
+    from services.assistant_discovery import reply_for_location
+    location_reply=reply_for_location(message,lang,location,followup)
+    if location_reply:return location_reply
+
     if matches(q, ("nearby", "nearest", "near me", "near my", "local garage", "local store", "compare garage", "compare prices", "compare quotation", "cheapest garage", "नज़दीक", "पास में", "कीमत तुलना", "సమీప", "దగ్గర", "ధర పోల్చ")):
         return answer(tr(lang,
             "Open nearby businesses, select your location and choose repair garages or spare parts stores. Call a listed shop to obtain a real itemised quotation, then add the received total to compare equivalent offers. Google Maps does not provide live repair prices or inventory.",
@@ -121,6 +126,14 @@ def generate_assistant_reply(message, language="en", user_id=None, role="custome
                 return answer(tr(lang, "Your towing requests:", "आपकी टोइंग स्थिति:", "మీ టోయింగ్ అభ్యర్థనలు:") + "\n" + "\n".join(f"{r.towing_code} — {r.status}" for r in rows), "account_database", (towing_link,))
         return answer(tr(lang, "Use roadside assistance to select the issue, registered vehicle and pickup location. The garage must accept the request before dispatch is confirmed.", "समस्या, वाहन और पिकअप स्थान चुनकर सहायता का अनुरोध करें। गैरेज की पुष्टि जरूरी है।", "సమస్య, వాహనం, పికప్ స్థానం ఎంచుకుని సహాయం కోరండి. గ్యారేజ్ అంగీకారం అవసరం."), "platform_navigation", (towing_link,))
 
+    if matches(q,("loyalty","reward points","cashback","rewards","points balance","రివార్డ్","పాయింట్లు","క్యాష్‌బ్యాక్","रिवॉर्ड","पॉइंट")):
+        from services.rewards_service import wallet
+        bal=wallet(user_id)["balance"] if user_id else None
+        explanation=tr(lang,"Earn 300 points on your first paid completed service and 200 on each later paid completed service. Redeem 500 points for ₹50, 1,000 for ₹100, 2,000 for ₹500, or 3,000 for ₹1,000 off a later service. Not cash withdrawal.","पहली भुगतान की गई पूर्ण सर्विस पर 300 पॉइंट्स और बाद की हर सर्विस पर 200। 500 पर ₹50, 1000 पर ₹100, 2000 पर ₹500, 3000 पर ₹1000 छूट। नकद निकासी नहीं।","మొదటి చెల్లించిన పూర్తి సర్వీస్‌కు 300 పాయింట్లు, తర్వాత ప్రతి సర్వీస్‌కు 200 పాయింట్లు. 500 పాయింట్లకు ₹50, 1000కు ₹100, 2000కు ₹500, 3000కు ₹1000 తగ్గింపు. నగదు ఉపసంహరణ కాదు.")
+        if bal is not None:explanation+="\n"+tr(lang,f"Available balance: {bal} points.",f"उपलब्ध: {bal} पॉइंट्स।",f"అందుబాటులో: {bal} పాయింట్లు.")
+        return answer(explanation,"account_database" if user_id else "local_knowledge",(action("Rewards","/dashboard"),))
+    if matches(q,("cashfree","razorpay","upi","card payment","payment failed","pay online","చెల్లింపు","యూపీఐ","పేమెంట్","पेमेंट","भुगतान")):
+        return answer(tr(lang,"Open checkout from your order or service tracking. Pay through configured Cashfree or Razorpay hosted checkout using UPI/cards/net banking. If a payment fails or is pending, retry the same reference and verify status; never send card details in chat.","ऑर्डर या सर्विस ट्रैकिंग से सुरक्षित भुगतान खोलें। Cashfree या Razorpay के माध्यम से UPI/कार्ड/नेट बैंकिंग उपयोग करें। असफल या लंबित भुगतान की स्थिति जांचें।","ఆర్డర్ లేదా సర్వీస్ ట్రాకింగ్ నుంచి చెల్లింపు తెరవండి. Cashfree లేదా Razorpay ద్వారా UPI/కార్డ్/నెట్ బ్యాంకింగ్ వాడండి. చెల్లింపు పెండింగ్‌లో ఉంటే అదే రిఫరెన్స్ స్థితిని తనిఖీ చేయండి."),"local_knowledge",(tracking_link,order_link))
     if matches(q, ("invoice", "bill download", "receipt", "रसीद", "इनवॉइस", "ఇన్వాయిస్", "రసీదు")):
         if not user_id:
             return answer(tr(lang, "Sign in to access your invoices.", "रसीद देखने के लिए लॉग इन करें।", "ఇన్వాయిస్ కోసం లాగిన్ అవ్వండి."), "account_required", (login,))

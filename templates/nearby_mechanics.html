@@ -13,10 +13,15 @@
 
 <div class="container py-4">
   <div class="ac-card mb-4">
+    <form class="row g-2 mb-3 align-items-end" onsubmit="searchNearbyArea(event)">
+      <div class="col-md-9"><label for="nmArea" class="form-label fw-semibold small">Search a city, locality, PIN code or highway landmark</label><input id="nmArea" class="form-control" placeholder="e.g. Ghatkesar, Karimnagar, Siddipet or NH 44 near Kamareddy" required></div>
+      <div class="col-md-3"><button class="btn btn-primary w-100" type="submit"><i class="fas fa-search me-1"></i>Find nearby</button></div>
+      <div class="col-12 small text-muted" id="nmAreaStatus" role="status"></div>
+    </form>
     <div class="row g-2 align-items-end">
       <div class="col-md-3">
-        <label class="form-label small fw-semibold">Search City, Area or Garage</label>
-        <input class="form-control" id="gSearch" placeholder="Search..." oninput="loadGarages()">
+        <label class="form-label small fw-semibold">Filter registered partner name</label>
+        <input class="form-control" id="gSearch" placeholder="Workshop name…" oninput="loadGarages()">
       </div>
       <div class="col-md-2">
         <label class="form-label small fw-semibold">Service / Brand</label>
@@ -49,9 +54,9 @@
 
   <section class="ac-card mb-4" aria-labelledby="externalHeading">
     <div class="d-flex justify-content-between flex-wrap gap-2 align-items-center"><h4 class="fw-bold mb-0" id="externalHeading">Nearby businesses</h4><span class="small text-muted">Google Maps / OpenStreetMap</span></div>
-    <p class="small text-muted mt-2">Call businesses for actual prices. The separate OpenStreetMap below displays registered partners only.</p>
+    <p class="small text-muted mt-2">Call businesses for actual prices. Search results use available provider data, not a fixed catalogue. Only registered partners support in-app bookings. Ratings and phone numbers appear when listed.</p>
     <div class="row g-2 align-items-end mb-2">
-      <div class="col-sm-4"><label class="form-label">Business type</label><select class="form-select" id="externalKind"><option value="repair">Repair garages</option><option value="parts">Spare parts stores</option></select></div>
+      <div class="col-sm-4"><label class="form-label">Business type</label><select class="form-select" id="externalKind"><option value="repair">Repair garages</option><option value="parts">Spare parts stores</option><option value="showroom">Showrooms and authorised centres</option><option value="towing">Towing services</option></select></div>
       <div class="col-sm-6"><label class="form-label">Service or spare part</label><input class="form-control" id="externalQuery" placeholder="General service, air filter, tyres"></div>
       <div class="col-sm-2"><button type="button" class="btn btn-primary w-100" onclick="loadExternalBusinesses()">Search</button></div>
     </div>
@@ -92,20 +97,21 @@
 {% block scripts %}
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-let map = L.map('garageMap').setView([20.5937, 78.9629], 5);
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
-let markersLayer = L.layerGroup().addTo(map);
+let map = typeof L !== 'undefined' ? L.map('garageMap').setView([20.5937, 78.9629], 5) : null;
+if(map) L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+let markersLayer = map ? L.layerGroup().addTo(map) : null;
 
 function switchMobileTab(mode, btn) {
   document.querySelectorAll('.nav-pills .nav-link').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
   document.getElementById('listCol').classList.toggle('d-none', mode !== 'list');
   document.getElementById('mapCol').classList.toggle('d-none', mode !== 'map');
-  if (mode === 'map') setTimeout(() => map.invalidateSize(), 150);
+  if (mode === 'map') setTimeout(() => map?.invalidateSize(), 150);
 }
 
+let garageRequest=0;
 async function loadGarages() {
-  const loc = getSavedLocation();
+  const token=++garageRequest,loc = getSavedLocation();
   if (loc && loc.label) {
     document.getElementById('nmLocBanner').textContent = `Service Location: ${loc.label}`;
   }
@@ -120,13 +126,15 @@ async function loadGarages() {
   if (document.getElementById('gVerified').checked) params.set('verified', 'true');
   if (loc && loc.lat && loc.lng) {
     params.set('lat', loc.lat); params.set('lng', loc.lng);
-    map.setView([loc.lat, loc.lng], 12);
+    map?.setView([loc.lat, loc.lng], 12);
   }
 
+  if(loc?.source==='unresolved'){document.getElementById('garagesList').textContent='Location is not resolved; use the map search or select GPS.';markersLayer?.clearLayers();return;}
   const res = await fetchJSON('/api/garages?' + params.toString());
+  if(token!==garageRequest)return;
   const list = res.data || [];
-  markersLayer.clearLayers();
-  if (loc && loc.lat && loc.lng) {
+  markersLayer?.clearLayers();
+  if (map && loc && loc.lat && loc.lng) {
     L.circleMarker([loc.lat, loc.lng], { radius: 8, color: '#2563EB', fillOpacity: 0.9 }).bindPopup('Your Service Location').addTo(markersLayer);
   }
 
@@ -141,7 +149,7 @@ async function loadGarages() {
   }
 
   box.innerHTML = list.map(g => {
-    if (g.lat && g.lng) {
+    if (map && g.lat && g.lng) {
       L.marker([g.lat, g.lng]).bindPopup(`<strong>${esc(g.name)}</strong><br>${esc(g.address)}`).addTo(markersLayer);
     }
     return `<div class="ac-card ac-card-hover">
@@ -175,7 +183,7 @@ async function loadExternalBusinesses() {
   const status = document.getElementById('externalStatus'), box = document.getElementById('externalList');
   document.getElementById('externalMapsLink').href = googleSearchLink(loc, kind, query);
   box.innerHTML = '';
-  if (!loc || loc.lat == null || loc.lng == null) { status.textContent = 'Select or change your service location to find nearby businesses.'; return; }
+  if (!loc || loc.lat == null || loc.lng == null) { status.textContent = 'Select a GPS/address location or use the Google Maps search link for the selected text.'; return; }
   status.textContent = 'Searching nearby businesses…';
   const p = new URLSearchParams({lat:loc.lat,lng:loc.lng,radius:val('gDist') || '10',kind,q:query,sort:val('gSort'),open_now:String(document.getElementById('gOpen').checked)});
   const r = await fetchJSON('/api/nearby-businesses?' + p);
@@ -229,6 +237,26 @@ window.addEventListener('ac:location-changed',() => {if(val('publishedPartQuery'
 document.getElementById('externalKind').addEventListener('change', loadExternalBusinesses);
 document.getElementById('externalQuery').addEventListener('keydown', e => { if(e.key === 'Enter') loadExternalBusinesses(); });
 window.addEventListener('ac:location-changed', () => {loadGarages();loadExternalBusinesses();});
-loadGarages();loadExternalBusinesses();
+let areaSerial=0;
+async function searchNearbyArea(e){
+  if(e)e.preventDefault();
+  const area=val('nmArea');if(!area)return;
+  const id=++areaSerial,status=document.getElementById('nmAreaStatus');
+  status.textContent='Resolving location…';
+  setServiceLocation({label:area,source:'unresolved',lat:null,lng:null});
+  const r=await api('/api/geocode/address',{address:area});
+  if(id!==areaSerial)return;
+  if(r.success){status.textContent=r.data.approximate?'Approximate location; use GPS for an exact pickup.':'Location confirmed.';setServiceLocation(r.data);}
+  else{status.textContent=r.message || 'Could not resolve the address. Use GPS or Google Maps.';}
+}
+async function initNearbyPage(){
+  const q=new URLSearchParams(location.search),kind=q.get('kind'),area=q.get('area');
+  if(['repair','parts','showroom','towing'].includes(kind))document.getElementById('externalKind').value=kind;
+  if(area){
+    document.getElementById('nmArea').value=area.slice(0,300);
+    await searchNearbyArea();
+  }else{document.getElementById('nmArea').value=getSavedLocation()?.label || '';loadGarages();loadExternalBusinesses();}
+}
+initNearbyPage();
 </script>
 {% endblock %}

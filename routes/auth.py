@@ -22,7 +22,7 @@ auth_bp = Blueprint("auth", __name__)
 
 
 def _validate_strong_password(pw: str) -> bool:
-    if not isinstance(pw, str) or len(pw) < 6 or len(pw.encode("utf-8")) > 72:
+    if not isinstance(pw, str) or len(pw) < 8 or len(pw.encode("utf-8")) > 72:
         return False
     return bool(
         re.search(r"[A-Z]", pw)
@@ -45,7 +45,7 @@ def api_register():
     if role not in ("customer", "mechanic", "seller"):
         return jsonify({"success": False, "message": "Invalid account role. Choose customer, mechanic, or seller."}), 400
     if not name or not validate_email(email) or not _validate_strong_password(password):
-        return jsonify({"success": False, "message": "Valid name, email, and strong password (6+ chars, uppercase, lowercase, number, special char) are required"}), 400
+        return jsonify({"success": False, "message": "Valid name, email, and strong password (8+ chars, uppercase, lowercase, number, special char) are required"}), 400
     if phone and not validate_phone(phone):
         return jsonify({"success": False, "message": "Invalid mobile number"}), 400
     if User.query.filter_by(email=email).first():
@@ -140,6 +140,7 @@ def api_register():
 
 
 @auth_bp.route("/api/verify-otp", methods=["POST"])
+@limiter.limit("15 per hour")
 def api_verify_otp():
     data = request.get_json() or {}
     email = sanitize(data.get("email", "")).lower()
@@ -176,6 +177,7 @@ def api_verify_email_link(token):
 
 
 @auth_bp.route("/api/resend-otp", methods=["POST"])
+@limiter.limit("5 per hour")
 def api_resend_otp():
     data = request.get_json() or {}
     email = sanitize(data.get("email", "")).lower()
@@ -189,7 +191,7 @@ def api_resend_otp():
     db.session.commit()
     send_email(email, "Your new AutoCare OTP", f"OTP: {otp}")
     resp = {"success": True, "message": "New OTP sent"}
-    if current_app.config.get("DEBUG") or current_app.config.get("TESTING") or not current_app.config.get("MAIL_SERVER"):
+    if current_app.config.get("TESTING") or (current_app.config.get("DEBUG") and current_app.config.get("LOCAL_DEMO_MODE")):
         resp["dev_otp"] = otp
     return jsonify(resp)
 
@@ -242,6 +244,7 @@ def api_me():
 
 
 @auth_bp.route("/api/forgot-password", methods=["POST"])
+@limiter.limit("5 per hour")
 def api_forgot_password():
     data = request.get_json() or {}
     email = sanitize(data.get("email", "")).lower()
@@ -257,7 +260,7 @@ def api_forgot_password():
     reset_url = url_for("pages.reset_password_page", token=tok, _external=True)
     send_email(email, "AutoCare Express – Reset Your Password", f"Click this link to reset your password (valid 30 mins):\n{reset_url}")
     resp = {"success": True, "message": "If an account exists for that email, a password reset link has been sent."}
-    if (current_app.config.get("DEBUG") or current_app.config.get("TESTING")) and not current_app.config.get("MAIL_SERVER"):
+    if current_app.config.get("TESTING") or (current_app.config.get("DEBUG") and current_app.config.get("LOCAL_DEMO_MODE")):
         resp["dev_reset_link"] = reset_url
         resp["dev_reset_token"] = tok
     return jsonify(resp)
@@ -272,7 +275,7 @@ def api_reset_password():
     if new_pw != confirm_pw:
         return jsonify({"success": False, "message": "Passwords do not match"}), 400
     if not _validate_strong_password(new_pw):
-        return jsonify({"success": False, "message": "Password must be 6+ chars with uppercase, lowercase, number, and special character"}), 400
+        return jsonify({"success": False, "message": "Password must be 8+ chars with uppercase, lowercase, number, and special character"}), 400
     rec = PasswordResetToken.query.filter_by(token=tok, used=False).first()
     if not rec or rec.expires_at.replace(tzinfo=timezone.utc) < datetime.now(timezone.utc):
         return jsonify({"success": False, "message": "Invalid or expired reset link"}), 400
@@ -336,7 +339,7 @@ def api_change_password():
         return jsonify({"success": False, "message": "Current password is incorrect"}), 400
     new_pw = data.get("new_password", "")
     if not _validate_strong_password(new_pw):
-        return jsonify({"success": False, "message": "New password must be 6+ chars with uppercase, lowercase, number, and special character"}), 400
+        return jsonify({"success": False, "message": "New password must be 8+ chars with uppercase, lowercase, number, and special character"}), 400
     u.password_hash = hash_password(new_pw)
     db.session.commit()
     return jsonify({"success": True, "message": "Password changed successfully"})
@@ -351,7 +354,7 @@ def api_update_preferences():
         pref = NotificationPreference(user_id=session["user_id"])
         db.session.add(pref)
     if request.method == "GET":
-        return jsonify(success=True, data={"email_enabled": pref.email_enabled is not False, "sms_enabled": bool(pref.sms_enabled)})
+        return jsonify(success=True, data={"email_enabled": pref.email_enabled is not False, "sms_enabled": bool(pref.sms_enabled), "sms_available": bool(current_app.config.get("NOTIFICATION_SMS_ENABLED") and all(current_app.config.get(k) for k in ("TWILIO_SID","TWILIO_TOKEN","TWILIO_FROM")))})
     if "sms_enabled" in data:
         from services.sms_service import normalize_indian_mobile
         user = db.session.get(User, session["user_id"])

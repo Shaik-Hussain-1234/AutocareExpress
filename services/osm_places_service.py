@@ -15,9 +15,15 @@ _last_call = -60.0
 def nearby_osm_places(lat, lng, radius_km, kind="repair"):
     global _last_call
     radius = int(min(radius_km, 50) * 1000)
-    tags = ("car_parts", "tyres") if kind == "parts" else ("car_repair",)
+    tags = ("car_parts", "tyres") if kind == "parts" else ("car",) if kind=="showroom" else ("car_repair", "car_repair_service")
     search = "".join(f'nwr["shop"="{tag}"](around:{radius},{lat},{lng});' for tag in tags)
-    query = f"[out:json][timeout:7];({search});out center 120;"
+    if kind=="repair":
+        search += f'nwr["craft"="mechanic"](around:{radius},{lat},{lng});nwr["service"="vehicle_repair"](around:{radius},{lat},{lng});'
+    elif kind=="towing":
+        # Require explicit towing/roadside assistance tags: not every mechanic owns a tow truck.
+        search = f'nwr["office"="roadside_assistance"](around:{radius},{lat},{lng});nwr["service"="towing"](around:{radius},{lat},{lng});nwr["towing"="yes"](around:{radius},{lat},{lng});nwr["shop"="car_repair"]["service:vehicle:towing"="yes"](around:{radius},{lat},{lng});'
+
+    query = f"[out:json][timeout:7];({search});out center;"
     cache_key = (lat, lng, radius, kind)
     with _lock:
         now = monotonic()
@@ -56,9 +62,8 @@ def nearby_osm_places(lat, lng, radius_km, kind="repair"):
                          "rating_avg": None, "rating_count": None, "open_now": None,
                          "attributions": [{"provider":"© OpenStreetMap contributors","providerUri":"https://www.openstreetmap.org/copyright"}],
                          "source": "osm", "is_registered": False, "is_verified": False,
-                         "category_label": "Spare parts store" if kind == "parts" else "External workshop"})
+                         "category_label": "Spare parts store" if kind == "parts" else "External towing business" if kind=="towing" else "External workshop"})
         rows.sort(key=lambda row: row["distance_km"])
-        rows = rows[:20]
         if len(_cache) >= 128:
             _cache.clear()
         _cache[cache_key] = (monotonic(), rows)

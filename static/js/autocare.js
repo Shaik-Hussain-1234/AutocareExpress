@@ -186,8 +186,9 @@ async function applyManualLocation(e) {
   if (status) status.textContent = 'Finding your address…';
   const result = await api('/api/geocode/address', { address: txt });
   if (!result.success) {
-    if (status) status.textContent = result.message || 'Could not locate this address.';
-    return toast(result.message || 'Could not locate this address.', 'error');
+    setServiceLocation({label:txt,city:txt,lat:null,lng:null,source:'unresolved'});
+    if(status){status.replaceChildren(document.createTextNode('Address not resolved. Old location cleared. Try a district, state or pincode, GPS, or ')); const a=document.createElement('a');a.href=googleSearchLink({label:txt});a.target='_blank';a.rel='noopener noreferrer';a.textContent='search Google Maps';status.append(a);}
+    return toast('Location saved as search text only; coordinates not confirmed.', 'error');
   }
   setServiceLocation(result.data);
   toast(`Service location set to ${txt}`, 'success');
@@ -204,12 +205,16 @@ function toggleNotifications() {
   const dd = document.getElementById('notifDropdown');
   if (!dd) return;
   dd.style.display = dd.style.display === 'block' ? 'none' : 'block';
+  if(dd.style.display==='block') refreshNavCounts();
 }
 
+async function markAllNotificationsRead() {
+  const res=await api("/api/notifications/read",{}); if(res.success) refreshNavCounts(); else toast(res.message,"error");
+}
 async function refreshNavCounts() {
   const [cRes, nRes] = await Promise.all([fetchJSON('/api/cart'), fetchJSON('/api/notifications')]);
   const cb = document.getElementById('cartBadge');
-  if (cb && cRes.success && cRes.data?.count > 0) { cb.textContent = cRes.data.count; cb.style.display = 'inline-block'; }
+  if (cb && cRes.success) { cb.textContent = cRes.data?.count || 0; cb.style.display = cRes.data?.count ? 'inline-block' : 'none'; }
   const nb = document.getElementById('notifBadge');
   if (nb && nRes.success) { nb.textContent = nRes.unread_count; nb.style.display = nRes.unread_count ? 'inline-block' : 'none'; }
   const nBody = document.getElementById('notifDropdownBody');
@@ -301,7 +306,7 @@ function safeExternalUrl(value) {
   catch (_) { return ''; }
 }
 function googleSearchLink(loc, kind = 'repair', query = '') {
-  const term = (kind === 'parts' ? 'automotive spare parts shops' : 'car repair garages');
+  const term = (kind === 'parts' ? 'automotive spare parts shops' : kind === 'showroom' ? 'car dealerships and service centres' : kind === 'towing' ? 'vehicle towing service and tow truck' : 'car repair garages');
   const area = loc && loc.label ? ' near ' + loc.label : ' near me';
   return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent((query + ' ' + term).trim() + area);
 }
@@ -315,13 +320,13 @@ function externalBusinessCard(g, quoteIndex = null) {
   }).join(' · ');
   return `<article class="ac-card border rounded-3 my-2"><div class="d-flex justify-content-between align-items-start gap-2">
       <div><strong>${esc(g.name)}</strong><div class="small text-muted">${esc(g.address)}</div></div>
-      ${g.rating_avg != null ? `<span class="badge bg-success">${Number(g.rating_avg).toFixed(1)} ★</span>` : ''}
-    </div><div class="small text-muted my-2">${Number(g.distance_km).toFixed(1)} km straight-line
+      ${g.rating_avg != null ? `<span class="badge bg-success">${Number(g.rating_avg).toFixed(1)} ★</span>` : '<span class="small text-muted">Rating unavailable</span>'}
+    </div><div class="small text-muted my-2">${g.distance_km!=null && Number.isFinite(Number(g.distance_km)) ? Number(g.distance_km).toFixed(1)+' km straight-line' : 'Distance unavailable'}
     ${g.open_now === true ? ' · Open now' : g.open_now === false ? ' · Closed now' : ''}
     ${g.rating_count != null ? ' · ' + Number(g.rating_count) + ' ratings' : ''}</div>
     <p class="small fw-semibold mb-2">Price on request · External business</p>
     <div class="d-flex flex-wrap gap-2">
-    ${phone.length >= 10 ? `<a class="btn btn-sm btn-primary" href="tel:${esc(phone)}">Call for Price</a>` : '<span class="small text-muted">Phone not listed</span>'}
+    ${phone.length >= 10 ? `<a class="btn btn-sm btn-primary" href="tel:${esc(phone)}">Call · ${esc(g.phone)}</a>` : '<span class="small text-muted">Phone not listed</span>'}
     ${website ? `<a class="btn btn-sm btn-outline-primary" href="${esc(website)}" target="_blank" rel="noopener noreferrer">Visit Website</a>` : ''}
     <a class="btn btn-sm btn-outline-secondary" href="${esc(directions)}" target="_blank" rel="noopener noreferrer">Open in Google Maps</a>
     ${quoteIndex !== null ? `<button type="button" class="btn btn-sm btn-outline-success" data-quote-index="${quoteIndex}">Add received price</button>` : ''}

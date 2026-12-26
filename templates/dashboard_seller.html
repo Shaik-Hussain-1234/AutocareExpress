@@ -73,7 +73,7 @@ function renderSellerOverview() {
       <div class="col-6 col-md-3"><div class="kpi-card"><div class="kpi-icon bg-success bg-opacity-10 text-success"><i class="fas fa-rupee-sign"></i></div><div><div class="fs-4 fw-bold">${fmtINR(SELLER_DATA.total_earnings)}</div><div class="small text-muted">Total Earnings</div></div></div></div>
     </div>
     <div class="ac-card"><h5 class="fw-bold mb-3">7-Day Sales Revenue (INR)</h5><canvas id="sellerChart" height="100"></canvas></div>`;
-  new Chart(document.getElementById('sellerChart'), {
+  if (typeof Chart !== "undefined") new Chart(document.getElementById('sellerChart'), {
     type: 'line',
     data: {
       labels: SELLER_DATA.daily_sales.map(x => x.date),
@@ -89,7 +89,7 @@ function renderSellerCatalogue() {
       <div class="row g-2">
         <div class="col-md-4"><input id="npName" class="form-control form-control-sm" placeholder="Product Name *"></div>
         <div class="col-md-2"><input id="npBrand" class="form-control form-control-sm" placeholder="Brand"></div>
-        <div class="col-md-3"><select id="npCat" class="form-select form-select-sm">${PART_CATS.map(c => `<option value="${c.id}">${esc(c.name)} (${c.default_gst_rate}% GST)</option>`).join('')}</select></div>
+        <div class="col-md-3"><select id="npCat" class="form-select form-select-sm">${PART_CATS.map(c => `<option value="${c.id}">${esc(c.name)} (${c.gst_rate}% GST)</option>`).join('')}</select></div>
         <div class="col-md-3"><input id="npOem" class="form-control form-control-sm" placeholder="OEM Part No."></div>
         <div class="col-md-2"><input id="npPrice" type="number" class="form-control form-control-sm" placeholder="Selling Price *"></div>
         <div class="col-md-2"><input id="npMrp" type="number" class="form-control form-control-sm" placeholder="MRP"></div>
@@ -152,6 +152,7 @@ function renderSellerOrders() {
         <div><strong class="mono">${esc(o.order_number)}</strong> <span class="badge bg-primary">${esc(sh.current_stage || o.order_status)}</span> <span class="badge bg-secondary">${esc(o.payment_status)}</span></div>
         <div class="small text-muted">Source: ${esc(sh.source || 'seller_managed')}</div>
       </div>
+      ${o.pending_cash_id && o.order_status === "delivered" ? `<button class="btn btn-sm btn-success mt-2" onclick="recordSellerCash(${o.pending_cash_id})">Confirm cash received</button>` : ""}
       <div class="small my-2">${o.items.map(i => `${esc(i.product_name)} &times;${i.quantity} (${fmtINR(i.line_total)})`).join(' | ')}</div>
       <div class="row g-2 align-items-center pt-2 border-top">
         <div class="col-md-3"><input id="cour_${o.id}" class="form-control form-control-sm" placeholder="Courier Partner" value="${esc(sh.courier_partner || '')}"></div>
@@ -164,6 +165,10 @@ function renderSellerOrders() {
   }).join('') + `</div>`;
 }
 
+async function recordSellerCash(pid) {
+  if (!confirm("Confirm you actually received the full cash payment?")) return;
+  const res=await api(`/api/payments/${pid}/confirm-cash`,{}); toast(res.message,res.success?"success":"error"); if(res.success) await loadSellerDashboard();
+}
 async function updateShipment(oid) {
   const res = await api(`/api/seller/orders/${oid}/shipment`, {
     courier_partner: val(`cour_${oid}`),

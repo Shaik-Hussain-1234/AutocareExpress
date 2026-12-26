@@ -172,7 +172,7 @@ async function loadVehicleProfile() {
 async function runMlPrediction() {
   const res = await api(`/api/vehicles/${VID}/predict-ml`, {}, 'POST');
   if (res.success) {
-    toast('ML maintenance prediction completed!', 'success');
+    const model=res.model_assessment || {}; toast(model.status==='model_inference' ? 'Experimental model: '+model.urgency+' · '+model.remaining_km+' km estimated' : (model.message || 'Schedule guidance updated'), model.status==='model_inference'?'success':'info');
     loadVehicleProfile();
   } else {
     toast(res.message || 'Prediction failed', 'error');

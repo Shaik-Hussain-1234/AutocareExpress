@@ -17,16 +17,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
-      - run: python -m pip install -r requirements-local.txt
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-deploy.txt pytest
       - run: python -m unittest tests.test_integrations_adapters tests.test_assistant_offline -v
       - run: python -m pytest tests/test_app.py -q
       - name: Check local Flask startup
         env:
-          FLASK_ENV: development
+          FLASK_ENV: production
+          SESSION_COOKIE_SECURE: "false"
           DATABASE_URL: sqlite:////tmp/autocare-smoke.db
         run: |
-          python app.py > /tmp/autocare-server.log 2>&1 &
+          gunicorn app:app --no-control-socket --bind 127.0.0.1:5000 --workers 1 --timeout 120 > /tmp/autocare-server.log 2>&1 &
           PID=$!
           trap 'kill "$PID" || true; cat /tmp/autocare-server.log' EXIT
           curl --retry 40 --retry-connrefused --retry-delay 1 --fail http://127.0.0.1:5000/health

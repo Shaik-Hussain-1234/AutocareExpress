@@ -72,7 +72,7 @@
               <option value="10" selected>Within 10 km</option>
               <option value="20">Within 20 km</option>
               <option value="50">Within 50 km</option>
-              <option value="">All Registered Cities</option>
+              
             </select>
           </div>
           <input type="hidden" id="bGarageId" required>
@@ -123,9 +123,10 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 let servicesList = [], vehiclesList = [], selectedServiceIds = new Set();
-let bkMap = L.map('bkMap').setView([20.5937, 78.9629], 5);
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap' }).addTo(bkMap);
-let bkLayer = L.layerGroup().addTo(bkMap);
+let bkMap = typeof L !== 'undefined' ? L.map('bkMap').setView([20.5937, 78.9629], 5) : null;
+if(bkMap) L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap' }).addTo(bkMap);
+let bkLayer = bkMap ? L.layerGroup().addTo(bkMap) : null;
+let bkRequest=0, bookableGarages=[];
 
 async function initBooking() {
   const today = new Date().toISOString().split('T')[0];
@@ -220,60 +221,42 @@ function updateEstimate() {
 }
 
 async function loadNearbyWorkshops() {
-  const loc = getSavedLocation();
-  if (loc && loc.label) document.getElementById('bkLocDisplay').textContent = `Confirmed Location: ${loc.label}`;
-  const params = new URLSearchParams();
-  if (val('bRadius')) params.set('max_distance', val('bRadius'));
-  if (loc && loc.lat && loc.lng) {
-    params.set('lat', loc.lat); params.set('lng', loc.lng);
-    bkMap.setView([loc.lat, loc.lng], 12);
-  } else if (loc && loc.city) {
-    params.set('q', loc.city);
+  const token=++bkRequest, loc=getSavedLocation(), box=document.getElementById('bkGaragesList');
+  const prior=Number(val('bGarageId')); bookableGarages=[];
+  document.getElementById('bGarageId').value='';
+  document.getElementById('bSlot').innerHTML='<option value="">Select a nearby partner first</option>';
+  document.getElementById('bSelectedGarageLabel').textContent='No workshop selected';
+  bkLayer?.clearLayers();
+  document.getElementById('bkLocDisplay').textContent=loc?.label ? 'Service location: '+loc.label : 'Select a service location to find nearby workshops.';
+  const mapsLink='<a class="btn btn-sm btn-outline-primary" target="_blank" rel="noopener noreferrer" href="'+esc(googleSearchLink(loc,'repair'))+'">Search all nearby workshops on Google Maps</a>';
+  if(!loc || loc.lat==null || loc.lng==null){
+    box.innerHTML='<p class="small text-muted">Confirm an address or GPS location first. If address lookup fails, use the map search for the typed area.</p>'+mapsLink;return;
   }
-
-  const res = await fetchJSON('/api/garages?' + params.toString());
-  const reg = res.data || [];
-  let ext = res.external || [];
-  if (loc && loc.lat != null && loc.lng != null) {
-    const g = await fetchJSON('/api/nearby-businesses?' + new URLSearchParams({lat:loc.lat,lng:loc.lng,radius:val('bRadius') || '10',kind:'repair'}));
-    if (g.success) ext = g.data || [];
-    else { params.set('include_external','true'); const fallback = await fetchJSON('/api/garages?' + params); ext = fallback.external || []; }
-  }
-  bkLayer.clearLayers();
-  const box = document.getElementById('bkGaragesList');
-
-  if (!reg.length && !ext.length) {
-    box.innerHTML = `<div class="p-3 border rounded text-center small text-muted">No workshops found within ${val('bRadius') || 'selected'} km. Expand your radius above.</div>`;
-    return;
-  }
-
-  const curGid = Number(val('bGarageId'));
-  let html = reg.map(g => {
-    if (g.lat && g.lng) L.marker([g.lat, g.lng]).bindPopup(`<strong>${esc(g.name)}</strong>`).addTo(bkLayer);
-    const active = curGid === g.id;
-    return `<div class="p-2 border rounded ${active ? 'border-primary bg-light' : ''}">
-      <div class="d-flex justify-content-between align-items-start">
-        <div class="small">
-          <strong>${esc(g.name)}</strong>
-          <div class="text-muted">${esc(g.address)}, ${esc(g.city)} ${g.distance_km !== undefined ? `• <strong>${g.distance_km} km</strong>` : ''}</div>
-        </div>
-        <button type="button" class="btn btn-sm ${active ? 'btn-primary' : 'btn-outline-primary'}" onclick="selectGarage(${g.id}, '${esc(g.name)}')">${active ? 'Selected' : 'Select'}</button>
-      </div>
-    </div>`;
-  }).join('');
-
-  if (ext.length) {
-    html += `<div class="small fw-bold text-muted mt-2">External businesses · ${ext[0].source === 'google' ? 'Google Maps' : 'OpenStreetMap'}</div><p class="small text-muted">Call for a quote. Online booking is only available for AutoCare partners.</p>` + ext.slice(0, 4).map(e => ['google','osm'].includes(e.source) && e.attributions ? externalBusinessCard(e) :
-      `<div class="p-2 border rounded small"><strong>${esc(e.name)}</strong><div>${esc(e.address)} · ${e.distance_km} km</div><a href="https://www.openstreetmap.org/directions?to=${e.lat},${e.lng}" target="_blank" rel="noopener">Directions</a></div>`).join('');
-    html += '<a href="/nearby-mechanics" class="btn btn-sm btn-outline-primary">View all nearby businesses &amp; compare quotations</a>';
-  }
-  box.innerHTML = html;
-  if (!curGid && reg[0]) selectGarage(reg[0].id, reg[0].name);
+  box.innerHTML='<p class="small text-muted">Searching registered and external workshops…</p>';
+  bkMap?.setView([loc.lat,loc.lng],12);
+  const radius=val('bRadius') || '10', params=new URLSearchParams({lat:loc.lat,lng:loc.lng,max_distance:radius,available:'true'});
+  const [regRes,extRes]=await Promise.all([fetchJSON('/api/garages?'+params),fetchJSON('/api/nearby-businesses?'+new URLSearchParams({lat:loc.lat,lng:loc.lng,radius,kind:'repair'}))]);
+  if(token!==bkRequest)return;
+  const reg=regRes.data || [], ext=extRes.data || [];bookableGarages=reg;
+  let html='<h6 class="fw-semibold">Bookable AutoCare partners ('+reg.length+')</h6>';
+  html+=reg.map(g=>{
+    if(bkMap && g.lat!=null && g.lng!=null)L.marker([g.lat,g.lng]).bindPopup(esc(g.name)).addTo(bkLayer);
+    return `<div class="p-3 border rounded"><strong>${esc(g.name)}</strong> ${g.is_demo?'<span class="badge bg-secondary">Demo</span>':''}
+    <div class="small text-muted">${esc(g.address)} · ${g.distance_km} km · ${g.review_count?Number(g.rating_avg).toFixed(1)+' ★':'Rating unavailable'}</div>
+    ${g.phone && !g.is_demo?`<div class="small">Phone: ${esc(g.phone)}</div>`:''}
+    <button type="button" class="btn btn-sm btn-outline-primary mt-2" data-garage-id="${Number(g.id)}">Select workshop</button></div>`;
+  }).join('') || '<p class="small text-muted">No registered partner within this radius. External workshops can be contacted directly.</p>';
+  html+='<h6 class="fw-semibold mt-3">Other nearby workshops ('+ext.length+')</h6><p class="small text-muted">'+esc(extRes.success?(extRes.notice || extRes.source || 'External provider'):(extRes.message || 'Map listings unavailable'))+'</p>';
+  html+=ext.map(g=>externalBusinessCard(g)).join('') || '<p class="small text-muted">No external listings returned. Expand the radius or search Maps.</p>';
+  box.innerHTML=html+mapsLink;
+  box.querySelectorAll('[data-garage-id]').forEach(btn=>btn.onclick=()=>selectGarage(Number(btn.dataset.garageId)));
+  if(reg.some(g=>g.id===prior))selectGarage(prior);
 }
-
-function selectGarage(gid, gname) {
-  document.getElementById('bGarageId').value = gid;
-  document.getElementById('bSelectedGarageLabel').textContent = `Selected Workshop: ${gname}`;
+function selectGarage(gid) {
+  const g=bookableGarages.find(x=>x.id===gid);if(!g)return;
+  document.getElementById('bGarageId').value=gid;
+  document.getElementById('bSelectedGarageLabel').textContent='Selected Workshop: '+g.name;
+  document.querySelectorAll('[data-garage-id]').forEach(btn=>{btn.classList.toggle('btn-primary',Number(btn.dataset.garageId)===gid);btn.classList.toggle('btn-outline-primary',Number(btn.dataset.garageId)!==gid);});
   loadSlots();
 }
 
@@ -285,6 +268,7 @@ async function loadSlots() {
   const gid = val('bGarageId'), dt = val('bDate');
   if (!gid || !dt) return;
   const res = await fetchJSON(`/api/garages/${gid}/slots?date=${dt}`);
+  if (gid!==val('bGarageId') || dt!==val('bDate')) return;
   if (res.success && Array.isArray(res.data) && res.data.length) {
     document.getElementById('bSlot').innerHTML = res.data.map(sl =>
       `<option value="${esc(sl.time_slot)}" ${sl.is_available ? '' : 'disabled'}>${esc(sl.time_slot)} ${sl.is_available ? `(${sl.remaining} left)` : '(Full)'}</option>`
@@ -295,7 +279,7 @@ async function loadSlots() {
 async function submitBooking(e) {
   e.preventDefault();
   if (!selectedServiceIds.size) return toast('Please select at least one service or package.', 'error');
-  if (!val('bGarageId')) return toast('Please select a workshop.', 'error');
+  if (!bookableGarages.some(g => g.id === Number(val("bGarageId")))) return toast("Please select a nearby registered workshop.", "error");
 
   const fd = new FormData();
   selectedServiceIds.forEach(id => fd.append('service_ids', id));

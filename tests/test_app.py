@@ -395,15 +395,15 @@ def test_upgrade_password_and_private_assistant_history(client):
     assert as_guest.get_json()["data"]["source"] == "account_required"
     assert client.get("/api/assistant/history").status_code == 401
     assert client.post("/api/assistant/chat", json={"message": "x" * 1001}).status_code == 400
-    for i, password in enumerate(["Ab1@x", "abcdef", "Abcdef", "Abcde1", "abc1@x", "ABC1@X"]):
+    for i, password in enumerate(["Ab1@x", "abcdef", "Abcdef", "Abcde1", "abc1@x", "ABC1@X", "Ab1@xy"]):
         invalid = client.post("/api/register", json={"name": "Invalid", "email": f"invalid{i}@example.com", "phone": "9876500998", "password": password, "role": "customer"})
         assert invalid.status_code == 400
-    _register_and_login(client, "Six Character", "six@example.com", "9876500999", "Ab1@xy")
+    _register_and_login(client, "Eight Character", "eight@example.com", "9876500999", "Ab1@xyzz")
     assert client.post("/api/assistant/chat", json={"message": "my booking"}).get_json()["data"]["source"] == "account_database"
     history = client.get("/api/assistant/history").get_json()["data"]
     assert len(history) == 1 and history[0]["message"] == "my booking"
     client.post("/api/logout")
-    _register_and_login(client, "Second User", "second@example.com", "9876500997", "Cd2#xy")
+    _register_and_login(client, "Second User", "second@example.com", "9876500997", "Cd2#xyzz")
     assert client.get("/api/assistant/history").get_json()["data"] == []
     assert client.delete("/api/assistant/history").status_code == 200
     assert client.get("/api/parts/nearby-offers?q=filter").status_code == 400
@@ -424,3 +424,270 @@ def test_maps_fallback_and_provider_label(client, monkeypatch):
     assert payload["data"] == [sample]
     assert "Google Maps unavailable" in payload["notice"]
     assert client.get("/api/nearby-businesses?lat=99&lng=78.4").status_code == 400
+
+
+def test_regression_payments_diagnostics_and_private_media(client, app, monkeypatch):
+    import json, hmac, hashlib
+    from datetime import date, timedelta
+    from models import Payment, Order, Notification, MaintenanceRule
+    from services.storage_service import private_image_path
+    _register_and_login(client,"Regression User","regression@example.com","9876500876","Strong@123")
+    customer=User.query.filter_by(email="regression@example.com").first()
+    customer_id=customer.id
+    v=client.post("/api/vehicles",json={"reg_number":"TS09RR9012","brand":"Hyundai","model":"i20","mfg_year":2020,"fuel_type":"petrol","current_odometer":30000,"last_service_odometer":25000,"last_service_date":(date.today()-timedelta(days=180)).isoformat()})
+    assert v.status_code==201,v.get_json()
+    vid=v.get_json()["data"]["id"]
+    pred=client.post(f"/api/vehicles/{vid}/predict-ml",json={})
+    assert pred.get_json()["model_assessment"]["status"]=="model_inference",pred.get_json()["model_assessment"]
+    assert client.get("/api/customer/dashboard").get_json()["success"]
+    garage=Garage.query.filter(Garage.owner_user_id.isnot(None)).first()
+    svc=ServiceCatalog.query.first()
+    mechanic_id=garage.owner_user_id
+    book={"vehicle_id":vid,"service_ids":[svc.id],"garage_id":garage.id,"scheduled_date":(date.today()+timedelta(days=7)).isoformat(),"time_slot":"09:00 AM","service_mode":"garage_visit"}
+    r=client.post("/api/bookings",json=book)
+    assert r.status_code==201,r.get_json()
+    bid=r.get_json()["data"]["id"]
+    assert client.post("/api/bookings",json=book).status_code==409
+    assert client.get("/api/notifications").get_json()["unread_count"]>0
+    assert client.post("/api/notifications/read",json={}).status_code==200
+    assert client.get("/api/notifications").get_json()["unread_count"]==0
+    with client.session_transaction() as sess:sess.update(user_id=mechanic_id,role="mechanic")
+    assert client.post(f"/api/mechanic/bookings/{bid}/accept",json={}).status_code==200
+    component=MaintenanceRule.query.first().component
+    assert client.post(f"/api/mechanic/bookings/{bid}/inspect",json={"components":[{"component":component,"status":"yellow","condition":"Inspect"}]}).status_code==200
+    _,img=cv2.imencode(".jpg",np.zeros((60,80,3),dtype=np.uint8))
+    assert client.post(f"/api/mechanic/bookings/{bid}/photos",data={"stage":"before","photo":(io.BytesIO(img.tobytes()),"vehicle.jpg")},content_type="multipart/form-data").status_code==201
+    from models import RepairPhotograph
+    photo=RepairPhotograph.query.filter_by(booking_id=bid).first().image_path
+    assert client.get(photo).status_code==200
+    assert client.get("/api/mechanic/dashboard").get_json()["success"]
+    with client.session_transaction() as sess:sess.update(user_id=customer_id,role="customer")
+    assert client.get(photo).status_code==200
+    with pytest.raises(ValueError):private_image_path(f"user_{customer_id}/../user_{mechanic_id}/damage/a.jpg")
+    assert client.post("/api/payments/create-intent",json={"entity_type":"booking","entity_id":bid,"method":"cash","partial_amount":1}).status_code==400
+    target={"entity_type":"booking","entity_id":bid,"method":"cash"}
+    intent=client.post("/api/payments/create-intent",json=target)
+    assert intent.status_code==200,intent.get_json()
+    pid=intent.get_json()["data"]["payment_id"]
+    assert client.post("/api/payments/verify",json={"payment_id":pid}).get_json()["data"]["status"]=="pending_offline"
+    assert client.post(f"/api/payments/{pid}/confirm-cash",json={}).status_code==404
+    with client.session_transaction() as sess:sess.update(user_id=mechanic_id,role="mechanic")
+    assert client.post(f"/api/payments/{pid}/confirm-cash",json={}).status_code==409
+    ServiceBooking.query.filter_by(id=bid).first().status="Final billing";db.session.commit()
+    assert client.post(f"/api/payments/{pid}/confirm-cash",json={}).status_code==200
+    assert db.session.get(Payment,pid).status=="paid"
+    assert client.get(f"/api/bookings/{bid}/invoice").mimetype=="application/pdf"
+    with client.session_transaction() as sess:sess.update(user_id=customer_id,role="customer")
+    part=Product.query.filter(Product.stock_quantity>2).first(); stock=part.stock_quantity; part_id=part.id
+    assert client.post("/api/cart",json={"product_id":part_id,"quantity":1}).status_code==200
+    addr={"name":"Regression User","phone":"9876500876","line1":"Test Street","city":"Hyderabad","pincode":"500001"}
+    assert client.post("/api/orders",json={"payment_method":"cod"}).status_code==400
+    order=client.post("/api/orders",json={"payment_method":"cod","shipping_address":addr})
+    assert order.status_code==201,order.get_json()
+    oid=order.get_json()["data"]["id"]
+    assert Payment.query.filter_by(entity_type="order",entity_id=oid,status="pending_offline").first()
+    assert client.post(f"/api/orders/{oid}/cancel",json={}).status_code==200
+    db.session.expire_all()
+    assert db.session.get(Product,part_id).stock_quantity==stock
+    assert client.post("/api/cart",json={"product_id":part_id,"quantity":1}).status_code==200
+    oid=client.post("/api/orders",json={"payment_method":"card","shipping_address":addr}).get_json()["data"]["id"]
+    app.config.update(RAZORPAY_KEY_ID="rzp_test_mock",RAZORPAY_KEY_SECRET="mock_secret",RAZORPAY_WEBHOOK_SECRET="mock_webhook",PAYMENT_MODE="test")
+    from types import SimpleNamespace
+    import razorpay
+    monkeypatch.setattr(razorpay,"Client",lambda **kw:SimpleNamespace(order=SimpleNamespace(create=lambda opts:{"id":"order_mock_test"})))
+    intent=client.post("/api/payments/create-intent",json={"entity_type":"order","entity_id":oid,"method":"card"})
+    assert intent.status_code==200,intent.get_json()
+    p=intent.get_json()["data"]
+    assert p["gateway"]=="razorpay_test"
+    assert client.post("/api/payments/verify",json={"payment_id":p["payment_id"],"razorpay_order_id":"order_mock_test","razorpay_payment_id":"pay_mock","razorpay_signature":"bad"}).status_code==400
+    def webhook(paise, signature=True):
+        payload=json.dumps({"event":"payment.captured","payload":{"payment":{"entity":{"id":"pay_mock","order_id":"order_mock_test","status":"captured","currency":"INR","amount":paise}}}}).encode()
+        sig=hmac.new(b"mock_webhook",payload,hashlib.sha256).hexdigest() if signature else "bad"
+        return client.post("/api/webhooks/razorpay",data=payload,headers={"X-Razorpay-Signature":sig},content_type="application/json")
+    assert webhook(p["amount_paise"],False).status_code==401
+    assert webhook(100).status_code==409
+    assert webhook(p["amount_paise"]).status_code==200
+    assert webhook(p["amount_paise"]).status_code==200
+    assert db.session.get(Order,oid).payment_status=="paid"
+    assert client.get(f"/api/orders/{oid}/invoice").mimetype=="application/pdf"
+
+
+def test_location_discovery_towing_multilingual_and_cashfree(client, app, monkeypatch):
+    import hashlib, hmac, base64, json
+    import routes.social as social
+    import routes.towing as towing
+    import services.assistant_discovery as assistant
+    import services.cashfree_service as cf
+    from models import Payment, Order
+    # Mock business records only; don't claim real listings or query live map providers.
+    far=(18.4386,79.1288)
+    gh=(17.4500,78.6800)
+    sample={"id":"google_mock","name":"Mock Karimnagar workshop","address":"Mock provider result","lat":far[0],"lng":far[1],"distance_km":1.2,"phone":"9000000000","rating_avg":4.5,"rating_count":10,"source":"google","open_now":True}
+    calls=[]
+    def fake_resolve(area,*args,**kwargs):
+        calls.append(area)
+        return {"label":area,"city":area,"state":"Telangana","lat":far[0],"lng":far[1],"source":"test"}
+    monkeypatch.setattr(social,"resolve_location",fake_resolve)
+    monkeypatch.setattr(assistant,"resolve_location",fake_resolve)
+    monkeypatch.setattr(assistant,"discover",lambda *a,**k:([sample],"Google Maps",""))
+    monkeypatch.setattr(towing,"discover",lambda *a,**k:([dict(sample,name="Mock towing operator")],"Google Maps",""))
+    r=client.post("/api/geocode/address",json={"address":"Karimnagar, Telangana"})
+    assert r.get_json()["data"]["lat"]==far[0]
+    # A small search radius should not show existing Hyderabad demo workshops as nearby.
+    r=client.get(f"/api/garages?lat={far[0]}&lng={far[1]}&max_distance=10")
+    assert not r.get_json()["data"]
+    r=client.get(f"/api/towing/providers?lat={far[0]}&lng={far[1]}&radius=25&state=Telangana&external=true")
+    d=r.get_json();assert d["data"]==[] and len(d["external"])==1
+    assert {"1033","112","1073","108"}.issubset({p["number"] for p in d["helplines"]})
+    r=client.get("/api/roadside/helplines?state=Andhra Pradesh")
+    assert {"1033","112","108"}.issubset({p["number"] for p in r.get_json()["data"]})
+    # Actual result cards in assistant, override saved location with asked location.
+    r=client.post("/api/assistant/chat",json={"message":"Find service centers in Karimnagar","location":{"label":"Uppal","lat":gh[0],"lng":gh[1]},"language":"en"})
+    d=r.get_json()["data"];assert d["source"]=="live_locations",d
+    assert "Mock Karimnagar workshop" in d["reply"] and "9000000000" in d["reply"]
+    assert calls[-1]=="Karimnagar"
+    r=client.post("/api/assistant/chat",json={"message":"కరీంనగర్ లో సర్వీస్ సెంటర్లు చూపించండి","language":"en"})
+    d=r.get_json()["data"];assert d["language"]=="te" and "సమీపంలో" in d["reply"] and "Mock Karimnagar workshop" in d["reply"],d
+    r=client.post("/api/assistant/chat",json={"message":"సమీప గ్యారేజీలు","language":"en"})
+    d=r.get_json()["data"];assert d["search_kind"]=="repair" and d["language"]=="te"
+    r=client.post("/api/assistant/chat",json={"message":"Siddipet","followup":"repair","language":"te"})
+    assert r.get_json()["data"]["source"]=="live_locations" and calls[-1]=="Siddipet"
+    _register_and_login(client,"Cashfree Test","cashfree@example.com","9876500789","Strong@123")
+    garage=Garage.query.filter_by(offers_towing=True,is_active=True).first()
+    r=client.post("/api/towing/requests",json={"emergency_type":"breakdown","pickup_address":"Karimnagar","destination_garage_id":garage.id,"pickup_lat":far[0],"pickup_lng":far[1]})
+    assert r.status_code==409,r.get_json()
+    app.config.update(ALLOW_OFFLINE_PAYMENTS=False,PAYMENT_MODE="test",PAYMENT_GATEWAY="auto",CASHFREE_APP_ID="mock_cf",CASHFREE_SECRET_KEY="mock_secret")
+    part=Product.query.filter(Product.stock_quantity>2).first()
+    assert client.post("/api/cart",json={"product_id":part.id,"quantity":1}).status_code==200
+    addr={"name":"Cashfree Test","phone":"9876500789","line1":"Test Street","city":"Hyderabad","pincode":"500001"}
+    assert client.post("/api/orders",json={"payment_method":"cod","shipping_address":addr}).status_code==400
+    r=client.post("/api/orders",json={"payment_method":"online","shipping_address":addr})
+    assert r.status_code==201,r.get_json()
+    oid=r.get_json()["data"]["id"]
+    ctx=client.get(f"/api/payments/context?entity_type=order&entity_id={oid}").get_json()["data"]
+    assert ctx["preferred_gateway"]=="cashfree" and ctx["offline_allowed"] is False
+    state={"paid":False,"wrong_amount":False,"orders":{}}
+    def mock_request(method,path,mode,**kwargs):
+        assert mode=="test"
+        if method=="POST":
+            payload=kwargs["json"];ref=payload["order_id"];state["orders"][ref]=payload
+            return {"order_id":ref,"payment_session_id":"mock_session"}
+        ref=path.split("/")[2];amount=state["orders"][ref]["order_amount"]
+        if path.endswith("/payments"):
+            return [{"order_id":ref,"payment_status":"SUCCESS","payment_currency":"INR","payment_amount":1 if state["wrong_amount"] else amount,"cf_payment_id":"123456"}]
+        return {"order_id":ref,"order_amount":amount,"order_currency":"INR","order_status":"PAID" if state["paid"] else "ACTIVE","payment_session_id":"mock_session"}
+    monkeypatch.setattr(cf,"_request",mock_request)
+    payload={"entity_type":"order","entity_id":oid,"method":"cashfree"}
+    r=client.post("/api/payments/create-intent",json=payload)
+    assert r.status_code==200,r.get_json()
+    intent=r.get_json()["data"];pid=intent["payment_id"];assert intent["gateway"]=="cashfree_test" and intent["payment_session_id"]=="mock_session"
+    assert client.post("/api/payments/create-intent",json=payload).get_json()["data"]["payment_id"]==pid
+    assert client.post("/api/payments/verify",json={"payment_id":pid}).status_code==409
+    state["paid"]=True;state["wrong_amount"]=True
+    assert client.post("/api/payments/verify",json={"payment_id":pid}).status_code==409
+    raw=json.dumps({"type":"PAYMENT_SUCCESS_WEBHOOK","data":{"order":{"order_id":intent["gateway_order_id"]}}}).encode();ts="1234567890"
+    sig=base64.b64encode(hmac.new(b"mock_secret",ts.encode()+raw,hashlib.sha256).digest()).decode()
+    def webhook(signature):return client.post("/api/webhooks/cashfree",data=raw,content_type="application/json",headers={"x-webhook-timestamp":ts,"x-webhook-signature":signature})
+    assert webhook("bad").status_code==401
+    assert webhook(sig).status_code==409
+    state["wrong_amount"]=False
+    assert webhook(sig).status_code==200
+    assert webhook(sig).status_code==200
+    assert db.session.get(Payment,pid).status=="paid" and db.session.get(Order,oid).payment_status=="paid"
+    assert client.get(f"/api/orders/{oid}/invoice").mimetype=="application/pdf"
+
+
+def test_loyalty_earned_once_and_redeemed_at_final_billing(client, app):
+    from models import Invoice, RewardTransaction
+    _register_and_login(client,"Rewards Customer","rewards@example.com","9876500678","Strong@123")
+    uid=User.query.filter_by(email="rewards@example.com").first().id
+    g=Garage.query.filter(Garage.owner_user_id.isnot(None)).first()
+    gid,mid=g.id,g.owner_user_id
+    def book(code,status="Final billing"):
+        b=ServiceBooking(booking_code=code,user_id=uid,garage_id=gid,vehicle_number="TS09AB1234",scheduled_date="2027-01-02",status=status,estimated_amount=1500,final_amount=1500)
+        db.session.add(b);db.session.commit()
+        return b.id
+    def balance():return client.get("/api/rewards").get_json()["data"]["balance"]
+    def intent(bid,points=0,method="demo"):
+        return client.post("/api/payments/create-intent",json={"entity_type":"booking","entity_id":bid,"method":method,"redeem_points":points})
+    def pay(pid):return client.post("/api/payments/verify",json={"payment_id":pid})
+    a=book("REWARD-ONE");assert balance()==0
+    assert intent(a,500).status_code==400
+    r=intent(a);assert r.status_code==200,r.get_json()
+    pid=r.get_json()["data"]["payment_id"];assert pay(pid).status_code==200
+    assert balance()==0 # Paid but not completed.
+    with client.session_transaction() as sess:sess.update(user_id=mid,role="mechanic")
+    assert client.put(f"/api/mechanic/bookings/{a}/status",json={"status":"Service completed"}).status_code==200
+    assert client.put(f"/api/mechanic/bookings/{a}/status",json={"status":"Service completed"}).status_code==200
+    with client.session_transaction() as sess:sess.update(user_id=uid,role="customer")
+    assert balance()==300
+    assert pay(pid).status_code==200 and balance()==300
+    b=book("REWARD-TWO","Service completed")
+    assert balance()==300 # Completed but unpaid.
+    assert pay(intent(b).get_json()["data"]["payment_id"]).status_code==200
+    assert balance()==500
+    c=book("REWARD-THREE")
+    assert intent(c,1000).status_code==400 and balance()==500
+    assert intent(c,300).status_code==400 and balance()==500
+    assert intent(c,500,"cashfree").status_code==400 and balance()==500
+    r=intent(c,500);assert r.status_code==200,r.get_json()
+    pd=r.get_json()["data"];assert pd["amount"]==1450 and balance()==0
+    assert intent(c,500).get_json()["data"]["payment_id"]==pd["payment_id"] and balance()==0
+    assert pay(pd["payment_id"]).status_code==200
+    inv=Invoice.query.filter_by(entity_type="booking",entity_id=c).first()
+    assert inv.discount_amount==50 and inv.total_amount==1450
+    assert client.get(f"/api/bookings/{c}/invoice").mimetype=="application/pdf"
+    data=client.get("/api/rewards").get_json()["data"]
+    assert [(t["points"],t["discount"]) for t in data["tiers"]]==[(500,50),(1000,100),(2000,500),(3000,1000)]
+    assert RewardTransaction.query.filter_by(user_id=uid).count()==3
+
+
+def test_checkout_cancellation_dashboard_and_nearby_towing(client, app, monkeypatch):
+    from models import Payment, RewardTransaction
+    import routes.towing as towing
+    _register_and_login(client,"Cancellation User","canceltest@example.com","9876500679","Strong@123")
+    uid=User.query.filter_by(email="canceltest@example.com").first().id
+    garage=Garage.query.filter_by(offers_towing=True).first()
+    def booking(code,status="Final billing",amount=1001.20):
+        b=ServiceBooking(booking_code=code,user_id=uid,garage_id=garage.id,vehicle_number="TS09AB1234",scheduled_date="2027-01-02",status=status,estimated_amount=amount,final_amount=amount)
+        db.session.add(b);db.session.commit();return b.id
+    def dashboard():return client.get("/api/customer/dashboard").get_json()["data"]
+    def initiate(bid,points=0):
+        return client.post("/api/payments/create-intent",json={"entity_type":"booking","entity_id":bid,"method":"demo","redeem_points":points})
+    def cancel(bid):
+        return client.post("/api/payments/cancel-attempt",json={"entity_type":"booking","entity_id":bid})
+    # Legacy cancelled and unpaid estimates should never appear as payment attempts.
+    booking("CANCELLED-HISTORY","Cancelled",500)
+    booking("UNPAID-ESTIMATE","Booking submitted",300)
+    assert dashboard()["pending_payments"]==0
+    prior=booking("PREVIOUS-PAID","Service completed",600)
+    pid=initiate(prior).get_json()["data"]["payment_id"]
+    assert client.post("/api/payments/verify",json={"payment_id":pid}).status_code==200
+    assert dashboard()["previous_payments"]==600
+    u=db.session.get(User,uid);u.loyalty_points=500;db.session.commit()
+    active=booking("CANCEL-TEST")
+    attempt=initiate(active,500).get_json()["data"]
+    assert attempt["amount"]==951.2
+    assert dashboard()["pending_payments"]==951.2
+    assert dashboard()["rewards"]["balance"]==0
+    assert cancel(active).status_code==200
+    d=dashboard();assert d["pending_payments"]==0 and d["previous_payments"]==600 and d["rewards"]["balance"]==500
+    assert d["payment_history"][0]["is_test_mode"] and not d["pending_payment_attempts"]
+    assert cancel(active).status_code==200 and dashboard()["rewards"]["balance"]==500
+    assert client.post("/api/payments/verify",json={"payment_id":attempt["payment_id"]}).status_code==409
+    assert RewardTransaction.query.filter_by(booking_id=active,kind="redeem").count()==0
+    assert cancel(prior).status_code==409
+    # Unresolved hosted provider payments cannot safely be discarded.
+    pending=Payment(payment_ref="PAY-PROVIDER-PENDING",user_id=uid,entity_type="booking",entity_id=active,gateway="cashfree_test",status="created",amount=1001.20,is_test_mode=True)
+    db.session.add(pending);db.session.commit()
+    assert cancel(active).status_code==409 and dashboard()["pending_payments"]==1001.2
+    # Actual proximity is recomputed; remote records with misleading distance are discarded.
+    uppal=(17.405,78.56)
+    mock=[{"id":"near","name":"Mock nearby towing","lat":17.406,"lng":78.56,"distance_km":999},
+          {"id":"far","name":"Mock distant towing","lat":17.38471,"lng":78.42482,"distance_km":1.7}]
+    monkeypatch.setattr(towing,"discover",lambda *args,**kwargs:(mock,"Google Maps",""))
+    r=client.get(f"/api/towing/providers?lat={uppal[0]}&lng={uppal[1]}&external=true").get_json()
+    assert [row["id"] for row in r["external"]]==["near"]
+    assert r["external"][0]["distance_km"]<1
+    assert all(g["distance_km"]<=10 for g in r["data"])
+    assert not any("Langar" in g["name"] for g in r["data"])

@@ -15,6 +15,7 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
+from sklearn.base import clone
 from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier, RandomForestRegressor
 from sklearn.impute import SimpleImputer
 from sklearn.metrics import (
@@ -167,7 +168,7 @@ def train_and_evaluate():
     best_pipe = None
 
     for name, clf in candidates.items():
-        pipe = Pipeline([("prep", preprocessor), ("clf", clf)])
+        pipe = Pipeline([("prep", clone(preprocessor)), ("clf", clf)])
         pipe.fit(X_train, y_cls_train)
         preds = pipe.predict(X_test)
         f1_m = float(f1_score(y_cls_test, preds, average="macro", zero_division=0))
@@ -186,7 +187,7 @@ def train_and_evaluate():
 
     # Regression model for remaining km
     reg_pipe = Pipeline([
-        ("prep", preprocessor),
+        ("prep", clone(preprocessor)),
         ("reg", RandomForestRegressor(n_estimators=120, max_depth=12, random_state=42)),
     ])
     reg_pipe.fit(X_train, y_reg_train)

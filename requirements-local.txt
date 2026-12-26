@@ -19,7 +19,7 @@ razorpay>=1.4,<3
 requests>=2.32,<3
 pandas>=2.2,<4
 numpy>=1.26,<3
-scikit-learn>=1.5,<2
+scikit-learn==1.8.0
 joblib>=1.4,<2
 opencv-python-headless>=4.11,<5
 pytest>=8,<10

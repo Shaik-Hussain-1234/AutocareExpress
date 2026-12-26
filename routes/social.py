@@ -6,6 +6,7 @@ from models import FavoriteGarage, Garage, Message, Notification, Product, Revie
 from services.geo_service import haversine_km
 from services.google_places_service import geocode_address, nearby_places
 from services.osm_places_service import nearby_osm_places
+from services.location_discovery import discover, resolve_location, valid_coords, maps_search, helplines
 
 social_bp = Blueprint("social", __name__)
 
@@ -17,28 +18,9 @@ def api_address_geocode():
     address = str(data.get("address", "")).strip() if isinstance(data, dict) else ""
     if not 3 <= len(address) <= 300:
         return jsonify(success=False, message="Enter a city, area, address or pincode."), 400
-    try:
-        result = geocode_address(address)
-        if result and not result.get("partial_match"):
-            return jsonify(success=True, data=result)
-    except Exception:
-        current_app.logger.warning("Google address geocoding unavailable.")
-    # Existing OpenStreetMap provider; geocode only after explicit submission.
-    try:
-        response = requests.get("https://nominatim.openstreetmap.org/search",
-            params={"q": address, "format": "jsonv2", "countrycodes": "in", "limit": 1, "addressdetails": 1},
-            headers={"User-Agent": "AutoCareExpress/2.0"}, timeout=6)
-        response.raise_for_status()
-        rows = response.json()
-        if rows:
-            row = rows[0]
-            addr = row.get("address", {})
-            return jsonify(success=True, data={"label": address, "lat": float(row["lat"]),
-                "lng": float(row["lon"]), "city": addr.get("city") or addr.get("town") or "",
-                "pincode": addr.get("postcode", ""), "source": "osm_geocode"})
-    except Exception:
-        current_app.logger.warning("OSM address geocoding unavailable.")
-    return jsonify(success=False, message="Address could not be located. Add city and pincode, or use GPS."), 422
+    result=resolve_location(address,google=geocode_address)
+    if result:return jsonify(success=True,data=result)
+    return jsonify(success=False,message="Address could not be located. Add district, state and pincode or use GPS. Map search is still available.",maps_url=maps_search(address)),422
 
 
 @social_bp.route("/api/nearby-businesses", methods=["GET"])
@@ -49,21 +31,12 @@ def api_nearby_businesses():
     radius = request.args.get("radius", 10, type=float)
     kind = request.args.get("kind", "repair")
     query = request.args.get("q", "")[:80].strip()
-    if lat is None or lng is None or not (-90 <= lat <= 90 and -180 <= lng <= 180) or not (0 < radius <= 50) or kind not in ("repair", "parts"):
+    if lat is None or lng is None or not (-90 <= lat <= 90 and -180 <= lng <= 180) or not (0 < radius <= 50) or kind not in ("repair", "parts", "showroom", "towing"):
         return jsonify(success=False, message="Valid location, radius (1–50 km) and category required."), 400
-    provider = "Google Maps"
-    notice = ""
     try:
-        rows = nearby_places(lat, lng, radius, kind, query)
-    except Exception:
-        current_app.logger.info("Google Places unavailable; attempting OpenStreetMap.")
-        try:
-            # The fallback finds shops by category, not actual inventory or item availability.
-            rows = nearby_osm_places(lat, lng, radius, kind)
-            provider = "OpenStreetMap"
-            notice = "Google Maps unavailable. Showing OpenStreetMap category matches; confirm items, services and prices directly."
-        except Exception:
-            return jsonify(success=False, message="Nearby listings temporarily unavailable. Open Google Maps to search directly."), 503
+        rows,provider,notice=discover(lat,lng,radius,kind,query,google=nearby_places,osm=nearby_osm_places)
+    except RuntimeError:
+        return jsonify(success=False,message="Map providers unavailable. Use the Google Maps search link or retry; no invented listings are shown.",maps_url=maps_search(f"{lat},{lng}",kind,query)),503
     if request.args.get("open_now") == "true":
         rows = [row for row in rows if row["open_now"] is True]
     if request.args.get("sort") == "rating":
@@ -76,8 +49,8 @@ def api_nearby_businesses():
 def api_reverse_geocode():
     lat = request.args.get("lat", type=float)
     lng = request.args.get("lng", type=float)
-    if lat is None or lng is None:
-        return jsonify({"success": False, "message": "Latitude and longitude are required"}), 400
+    if lat is None or lng is None or not (-90<=lat<=90 and -180<=lng<=180):
+        return jsonify({"success": False, "message": "Valid latitude and longitude are required"}), 400
     try:
         r = requests.get(
             "https://nominatim.openstreetmap.org/reverse",
@@ -92,7 +65,7 @@ def api_reverse_geocode():
             city = addr.get("city") or addr.get("town") or addr.get("state_district") or addr.get("county") or ""
             pincode = addr.get("postcode") or ""
             label = ", ".join(p for p in (locality, city, pincode) if p) or j.get("display_name", f"{lat:.4f}, {lng:.4f}")
-            return jsonify({"success": True, "data": {"label": label, "locality": locality, "city": city, "pincode": pincode, "lat": lat, "lng": lng}})
+            return jsonify({"success": True, "data": {"label": label, "locality": locality, "city": city, "pincode": pincode, "state": addr.get("state",""), "lat": lat, "lng": lng}})
     except Exception:
         pass
     return jsonify({
@@ -116,6 +89,9 @@ def api_list_garages():
     lat = request.args.get("lat", type=float)
     lng = request.args.get("lng", type=float)
 
+    if (lat is not None or lng is not None) and not valid_coords(lat,lng):
+        return jsonify(success=False,message="Valid coordinates required"),400
+    if valid_coords(lat,lng) and max_dist is None:max_dist=50
     rows = Garage.query.filter_by(is_active=True).all()
     out = []
     for g in rows:
@@ -146,39 +122,10 @@ def api_list_garages():
     elif lat is not None and lng is not None:
         out.sort(key=lambda x: x.get("distance_km") if x.get("distance_km") is not None else 9999)
 
-    external = []
-    if request.args.get("include_external") == "true" and lat is not None and lng is not None:
-        radius_m = int(min(50000, max(2000, (max_dist or 10) * 1000)))
-        brand_filter = sanitize(request.args.get("brand", "")).lower()
-        try:
-            ov_q = f'[out:json][timeout:6];(node["shop"="car_repair"](around:{radius_m},{lat},{lng});node["shop"="car"](around:{radius_m},{lat},{lng}););out 10;'
-            ov_r = requests.post("https://overpass-api.de/api/interpreter", data={"data": ov_q}, timeout=6)
-            if ov_r.status_code == 200:
-                for el in (ov_r.json().get("elements") or [])[:10]:
-                    tags = el.get("tags") or {}
-                    name = tags.get("name")
-                    if not name:
-                        continue
-                    if brand_filter and brand_filter not in name.lower() and brand_filter not in (tags.get("brand") or "").lower():
-                        continue
-                    dist = haversine_km(lat, lng, el["lat"], el["lon"])
-                    is_showroom = tags.get("shop") == "car"
-                    external.append({
-                        "id": f"ext_{el['id']}",
-                        "name": name,
-                        "address": tags.get("addr:street") or tags.get("addr:full") or "External Map Listing",
-                        "city": tags.get("addr:city") or "",
-                        "lat": el["lat"],
-                        "lng": el["lon"],
-                        "distance_km": dist,
-                        "phone": tags.get("phone") or tags.get("contact:phone") or "",
-                        "website": tags.get("website") or "",
-                        "is_registered": False,
-                        "is_verified": False,
-                        "category_label": "Dealership / Showroom" if is_showroom else "External Workshop",
-                    })
-        except Exception:
-            pass
+    external=[]
+    if request.args.get("include_external")=="true" and valid_coords(lat,lng):
+        try:external,_,_=discover(lat,lng,min(50,max_dist or 10),"repair",request.args.get("brand","")[:80],google=nearby_places,osm=nearby_osm_places)
+        except (RuntimeError,ValueError):pass
 
     return jsonify({"success": True, "data": out, "external": external})
 

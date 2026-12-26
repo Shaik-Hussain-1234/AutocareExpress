@@ -4,7 +4,7 @@
 <div class="page-banner">
   <div class="container">
     <h2 class="fw-bold mb-1">Secure Checkout</h2>
-    <p class="mb-0 text-secondary">Verify your order summary and complete payment with Razorpay or eligible offline settlement</p>
+    <p class="mb-0 text-secondary">Verify your order summary and pay securely through a hosted payment gateway</p>
   </div>
 </div>
 
@@ -23,37 +23,28 @@
 
       <div class="ac-card">
         <h5 class="fw-bold mb-3">2. Choose Payment Method</h5>
-        <div id="rzpNotice" class="mb-3"></div>
+        <div id="rzpNotice" class="alert alert-info small mb-3" role="status"></div>
 
         <div class="d-grid gap-2" id="payMethodsGrid">
-          <label class="ac-card p-3 cursor-pointer d-flex align-items-center justify-content-between">
-            <div class="d-flex align-items-center gap-3">
-              <input class="form-check-input mt-0" type="radio" name="payOpt" value="upi" checked>
-              <div><strong>UPI (Google Pay, PhonePe, Paytm, BHIM)</strong><div class="small text-muted">Instant UPI payment via Razorpay Checkout</div></div>
-            </div>
-            <i class="fas fa-mobile-alt text-primary fs-5"></i>
+          <label class="ac-card p-3 d-flex gap-3 align-items-center" id="cashfreeOptCard">
+            <input class="form-check-input" type="radio" name="payOpt" value="cashfree">
+            <div><strong>Cashfree Payments</strong><div class="small text-muted">UPI, debit/credit cards, net banking · hosted checkout</div></div>
           </label>
-          <label class="ac-card p-3 cursor-pointer d-flex align-items-center justify-content-between">
-            <div class="d-flex align-items-center gap-3">
-              <input class="form-check-input mt-0" type="radio" name="payOpt" value="card">
-              <div><strong>Credit / Debit Card</strong><div class="small text-muted">Visa, Mastercard, RuPay via Razorpay hosted checkout</div></div>
-            </div>
-            <i class="fas fa-credit-card text-primary fs-5"></i>
+          <label class="ac-card p-3 d-flex gap-3 align-items-center" id="razorpayOptCard">
+            <input class="form-check-input" type="radio" name="payOpt" value="razorpay">
+            <div><strong>Razorpay</strong><div class="small text-muted">UPI, debit/credit cards, net banking · hosted checkout</div></div>
           </label>
-          <label class="ac-card p-3 cursor-pointer d-flex align-items-center justify-content-between">
-            <div class="d-flex align-items-center gap-3">
-              <input class="form-check-input mt-0" type="radio" name="payOpt" value="netbanking">
-              <div><strong>Net Banking &amp; Wallets</strong><div class="small text-muted">All major Indian banks</div></div>
-            </div>
-            <i class="fas fa-university text-primary fs-5"></i>
+          <label class="ac-card p-3 d-flex gap-3 align-items-center" id="offlineOptCard">
+            <input class="form-check-input" type="radio" name="payOpt" value="cod">
+            <div><strong id="offlineOptTitle">Pay offline</strong><div class="small text-muted">Only when enabled by the operator</div></div>
           </label>
-          <label class="ac-card p-3 cursor-pointer d-flex align-items-center justify-content-between" id="offlineOptCard">
-            <div class="d-flex align-items-center gap-3">
-              <input class="form-check-input mt-0" type="radio" name="payOpt" value="cod">
-              <div><strong id="offlineOptTitle">Cash on Delivery / Pay at Garage</strong><div class="small text-muted">Pay upon delivery or at the workshop</div></div>
+          <div id="demoMethod" hidden>
+            <label class="ac-card p-3 d-flex align-items-center gap-3"><input class="form-check-input" type="radio" name="payOpt" value="demo"><div><strong>Online payment demo</strong><div class="small text-muted">UPI, debit/credit card or net banking · no money moved.</div></div></label>
+            <div class="mt-2" id="demoChoices">
+              <label for="demoChannel" class="small fw-semibold mb-1">Choose a test method</label>
+              <select id="demoChannel" class="form-select"><option value="UPI">UPI — test</option><option value="Card">Debit / credit card — test</option><option value="Net banking">Net banking — test</option></select>
             </div>
-            <i class="fas fa-hand-holding-usd text-success fs-5"></i>
-          </label>
+          </div>
         </div>
       </div>
     </div>
@@ -63,8 +54,17 @@
       <div class="ac-card sticky-top" style="top:84px">
         <h5 class="fw-bold mb-3">Order Summary</h5>
         <div id="checkoutItems" class="small mb-3"></div>
-        <div id="checkoutTotals" class="small border-top pt-3 mb-4"></div>
+        <div id="rewardBox" class="border rounded p-3 my-3 d-none">
+          <div class="fw-bold">Use loyalty points</div><p class="small text-muted mb-2" id="rewardInfo"></p>
+          <select class="form-select form-select-sm" id="rewardTier" onchange="renderCheckoutTotals()"><option value="0">No discount</option></select>
+        </div><div id="checkoutTotals" class="small border-top pt-3 mb-4"></div>
         <button class="btn btn-primary w-100 fw-bold" id="payNowBtn" onclick="startCheckout()" disabled>Pay Now</button>
+        <button class="btn btn-outline-secondary w-100 mt-2" id="cancelCheckoutBtn" onclick="cancelCheckout()">Cancel payment / return to dashboard</button>
+        <div id="demoConfirm" class="border rounded-3 p-3 mt-3 d-none">
+          <strong>Test payment confirmation</strong>
+          <p class="small text-muted mt-2" id="demoConfirmText"></p>
+          <div class="d-flex gap-2"><button id="demoConfirmBtn" class="btn btn-primary flex-grow-1" onclick="confirmDemoPayment()">Confirm test payment</button><button class="btn btn-outline-danger" onclick="cancelCheckout()">Cancel</button></div>
+        </div>
         <div id="payDoneBox" class="mt-3" style="display:none"></div>
       </div>
     </div>
@@ -74,11 +74,12 @@
 
 {% block scripts %}
 <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<script src="https://sdk.cashfree.com/js/v3/cashfree.js"></script>
 <script>
 const qs = new URLSearchParams(location.search);
 const ENTITY_TYPE = qs.get('entity_type') || 'order';
 const ENTITY_ID = Number(qs.get('entity_id') || 0);
-let ctxData = null;
+let ctxData = null, pendingDemoId=null, checkoutBusy=false;
 
 async function loadCheckout() {
   if (!ENTITY_ID) {
@@ -99,55 +100,93 @@ async function loadCheckout() {
   `;
   document.getElementById('offlineOptTitle').textContent = ctxData.offline_label || 'Cash on Delivery / Pay at Garage';
 
-  if (!ctxData.razorpay_configured) {
-    document.getElementById('rzpNotice').innerHTML = `
-      <div class="alert alert-warning small mb-0">
-        <strong>Razorpay Test Credentials Not Configured:</strong> Set <code>RAZORPAY_KEY_ID</code> and <code>RAZORPAY_KEY_SECRET</code> in <code>.env</code> for live hosted Razorpay Checkout, or select <strong>${esc(ctxData.offline_label)}</strong> below.
-      </div>`;
-  } else {
-    document.getElementById('rzpNotice').innerHTML = `<div class="alert alert-info small mb-0"><strong>Razorpay Test Mode Active:</strong> Payments are processed via Razorpay Sandbox Checkout.</div>`;
-  }
-
+  document.getElementById("demoMethod").hidden=!ctxData.demo_available;
+  document.getElementById("offlineOptCard").classList.toggle("d-none",!ctxData.offline_allowed);
+  const available={cashfree:ctxData.cashfree_configured,razorpay:ctxData.razorpay_configured,cod:ctxData.offline_allowed,demo:ctxData.demo_available};
+  document.querySelectorAll('input[name="payOpt"]').forEach(inp=>{inp.disabled=!available[inp.value];inp.checked=false;});
+  const previous=ctxData.active_attempt?.gateway?.split('_')[0];
+  const preferred=available[previous]?previous:available[ctxData.preferred_gateway]?ctxData.preferred_gateway:available.demo?'demo':Object.keys(available).find(k=>available[k]);
+  if(preferred)document.querySelector('input[name="payOpt"][value="'+preferred+'"]').checked=true;
+  document.getElementById('rzpNotice').textContent=(ctxData.cashfree_configured || ctxData.razorpay_configured)?'Hosted online checkout · '+(ctxData.payment_mode==="live"?"Live mode":"Test mode — no real money charged")+'. Choose your payment method on the gateway page.':(ctxData.demo_available?'Local test mode: choose UPI, card or net banking demo. No real money or card details are collected. To accept real payments configure Cashfree or Razorpay merchant keys.':'Online payment unavailable: configure Cashfree or Razorpay merchant credentials. Cash on delivery is not enabled by default.');
+  if(ctxData.active_attempt && !ctxData.active_attempt.can_cancel)document.getElementById('rzpNotice').textContent+=' An online provider attempt is pending. Resume it or confirm its status before cancelling.';
   document.getElementById('checkoutItems').innerHTML = (ctxData.items || []).map(it =>
     `<div class="d-flex justify-content-between py-1 border-bottom"><span>${esc(it.name)} × ${it.quantity}</span><strong>${fmtINR(it.line_total)}</strong></div>`
   ).join('');
 
+  const rw=ctxData.rewards;
+  if(rw){
+    document.getElementById('rewardBox').classList.remove('d-none');
+    document.getElementById('rewardInfo').textContent=rw.applied_points?`${rw.applied_points} points already applied · ${fmtINR(rw.applied_discount)} off.`:`${rw.balance} points available. ${rw.eligible?'Use one tier for this service.':'Available at final billing before payment starts.'}`;
+    const select=document.getElementById('rewardTier');
+    select.innerHTML='<option value="0">No discount</option>'+rw.tiers.map(t=>`<option value="${t.points}" ${!t.available?'disabled':''}>${t.points} points · up to ${fmtINR(t.discount)} off</option>`).join('');
+    select.disabled=!rw.eligible;
+  }
+  renderCheckoutTotals();
+  document.getElementById('payNowBtn').disabled = !preferred || String(ctxData.payment_status).toLowerCase() === 'paid';
+  updatePayButton();
+  if(String(ctxData.payment_status).toLowerCase()==='paid')document.getElementById('cancelCheckoutBtn').textContent='Return to dashboard';
+  document.querySelectorAll('input[name="payOpt"]').forEach(inp=>inp.addEventListener("change",updatePayButton));
+}
+
+function renderCheckoutTotals(){
+  const chosen=Number(val('rewardTier')||0), extraDiscount=ctxData.rewards?.eligible?(ctxData.rewards.tiers.find(t=>t.points===chosen)?.discount || 0):0;
   document.getElementById('checkoutTotals').innerHTML = `
     <div class="d-flex justify-content-between mb-1"><span>Subtotal</span><span>${fmtINR(ctxData.subtotal)}</span></div>
     <div class="d-flex justify-content-between mb-1"><span>GST</span><span>${fmtINR(ctxData.tax_amount)}</span></div>
     ${ctxData.shipping_fee ? `<div class="d-flex justify-content-between mb-1"><span>Delivery</span><span>${fmtINR(ctxData.shipping_fee)}</span></div>` : ''}
     ${ctxData.discount_amount ? `<div class="d-flex justify-content-between text-success mb-1"><span>Discount</span><span>-${fmtINR(ctxData.discount_amount)}</span></div>` : ''}
-    <div class="d-flex justify-content-between fs-5 fw-bold mt-2 pt-2 border-top"><span>Total Payable</span><span class="text-primary">${fmtINR(ctxData.total_amount)}</span></div>
+    ${extraDiscount?`<div class="d-flex justify-content-between text-success"><span>Reward discount</span><span>-${fmtINR(extraDiscount)}</span></div>`:""}
+    <div class="d-flex justify-content-between fs-5 fw-bold mt-2 pt-2 border-top"><span>Total Payable</span><span class="text-primary">${fmtINR(Number(ctxData.total_amount)-extraDiscount)}</span></div>
   `;
-  document.getElementById('payNowBtn').disabled = false;
+ }
+function updatePayButton(){
+  const b=document.getElementById("payNowBtn");if(!ctxData)return;
+  const method=document.querySelector('input[name="payOpt"]:checked')?.value;
+  b.textContent=String(ctxData.payment_status).toLowerCase()==="paid"?"Already paid":method==="cod"?"Confirm cash arrangement":method==="demo"?"Continue to test checkout":"Continue to secure checkout";
+  document.getElementById("demoChoices").hidden=method!=="demo";
 }
-
 async function startCheckout() {
-  if (!ctxData) return;
-  const method = document.querySelector('input[name="payOpt"]:checked')?.value || 'upi';
+  if (!ctxData || checkoutBusy) return;
+  const method = document.querySelector('input[name="payOpt"]:checked')?.value; if(!method)return;
   const btn = document.getElementById('payNowBtn');
-  btn.disabled = true;
+  btn.disabled = true;checkoutBusy=true;document.getElementById('cancelCheckoutBtn').disabled=true;
 
   const intentRes = await api('/api/payments/create-intent', {
     entity_type: ENTITY_TYPE,
     entity_id: ENTITY_ID,
     method: method,
+    redeem_points:ctxData.rewards?.eligible?Number(val("rewardTier")||0):0,
   }, 'POST');
 
+  checkoutBusy=false;document.getElementById('cancelCheckoutBtn').disabled=false;
   if (!intentRes.success) {
     btn.disabled = false;
     return showAlert(intentRes.message || 'Could not initialize payment', 'error');
   }
   const intent = intentRes.data;
+  document.getElementById('rewardTier').disabled=true;
 
-  if (method === 'cod') {
-    await verifyOnServer(intent.payment_id, {});
+  if (method === 'demo') {
+    pendingDemoId=intent.payment_id;
+    document.getElementById('demoConfirmText').textContent=val('demoChannel')+' simulation · '+fmtINR(intent.amount)+'. Confirm to create a test invoice, or cancel with no charge.';
+    document.getElementById('demoConfirm').classList.remove('d-none');
     return;
   }
+  if (method === 'cod') {await verifyOnServer(intent.payment_id,{});return;}
 
+  if (intent.gateway?.startsWith("cashfree")) {
+    if(intent.gateway_paid){await verifyOnServer(intent.payment_id,{});return;}
+    if(!window.Cashfree || !intent.payment_session_id){btn.disabled=false;return showAlert('Cashfree hosted checkout could not load. Retry the same order.','error');}
+    try {
+      const cf=Cashfree({mode:intent.is_test_mode?"sandbox":"production"});
+      await cf.checkout({paymentSessionId:intent.payment_session_id,redirectTarget:"_modal"});
+      await verifyOnServer(intent.payment_id,{});
+    } catch(err){btn.disabled=false;showAlert('Checkout closed or unavailable. No successful payment is assumed; you can retry.','info');}
+    return;
+  }
   if (!intent.razorpay_configured || !window.Razorpay) {
     btn.disabled = false;
-    return showAlert('Razorpay Checkout requires RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in .env. You can still confirm using Cash on Delivery / Pay at Garage.', 'error');
+    return showAlert('Razorpay Checkout requires RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in .env. Configure Cashfree as an alternative or retry the same online checkout.', 'error');
   }
 
   const rzp = new Razorpay({
@@ -168,7 +207,25 @@ async function startCheckout() {
       }
     }
   });
+  rzp.on('payment.failed', function(){btn.disabled=false;showAlert('Payment did not complete. Check your payment status and retry.', 'error');});
   rzp.open();
+}
+
+async function cancelCheckout(){
+  if(!ctxData || checkoutBusy)return;
+  if(String(ctxData.payment_status).toLowerCase()==='paid'){location.href='/dashboard';return;}
+  if(!confirm('Cancel this payment attempt? Your booking or order remains unpaid and can be paid later.'))return;
+  checkoutBusy=true;
+  const r=await api('/api/payments/cancel-attempt',{entity_type:ENTITY_TYPE,entity_id:ENTITY_ID},'POST');
+  checkoutBusy=false;
+  if(!r.success)return showAlert(r.message || 'Payment could not be cancelled.','error');
+  location.href='/dashboard';
+}
+async function confirmDemoPayment(){
+  if(!pendingDemoId || checkoutBusy)return;
+  checkoutBusy=true;document.getElementById('demoConfirmBtn').disabled=true;
+  await verifyOnServer(pendingDemoId,{});
+  checkoutBusy=false;document.getElementById('demoConfirmBtn').disabled=false;
 }
 
 async function verifyOnServer(paymentId, rzpResp) {
@@ -184,13 +241,16 @@ async function verifyOnServer(paymentId, rzpResp) {
     return showAlert(ver.message || 'Payment verification failed', 'error');
   }
   btn.style.display = 'none';
+  document.getElementById('demoConfirm').classList.add('d-none');
+  document.getElementById('cancelCheckoutBtn').textContent='Return to dashboard';
+  ctxData.payment_status=ver.data?.status==='pending_offline'?'pending_offline':'Paid';
   const invId = ver.data?.invoice_id;
   document.getElementById('payDoneBox').style.display = 'block';
   document.getElementById('payDoneBox').innerHTML = `
     <div class="alert alert-success small">${esc(ver.message)}</div>
     <div class="d-grid gap-2">
       ${invId ? `<a href="/api/invoices/${invId}/pdf" class="btn btn-outline-danger"><i class="fas fa-file-pdf me-1"></i>Download PDF Invoice</a>` : ''}
-      <a href="/orders" class="btn btn-primary">View Orders / Tracking</a>
+      <a href="${ENTITY_TYPE==="order"?"/orders":"/tracking"}" class="btn btn-primary">View ${ENTITY_TYPE==="order"?"orders":"service tracking"}</a>
     </div>`;
 }
 

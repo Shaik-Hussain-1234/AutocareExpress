@@ -4,7 +4,7 @@
   "dataset_size": 2400,
   "train_size": 1920,
   "test_size": 480,
-  "trained_at_utc": "2026-12-13T12:33:41.465478+00:00",
+  "trained_at_utc": "2026-12-26T02:37:19.483680+00:00",
   "baseline_rule": {
     "accuracy": 0.5833,
     "precision_macro": 0.5774,
@@ -183,8 +183,8 @@
   },
   "regressor": {
     "algorithm": "random_forest_regressor",
-    "mae_km": 207.94,
-    "rmse_km": 409.83
+    "mae_km": 208.16,
+    "rmse_km": 410.77
   },
   "selected_classifier": "gradient_boosting"
 }

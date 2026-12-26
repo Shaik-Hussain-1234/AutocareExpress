@@ -36,11 +36,14 @@ def notify_user(user_id: int, message: str, category: str = "system", title: str
 
 
 def run_scheduled_expiry_and_maintenance_reminders():
-    today = datetime.now(timezone.utc).date()
-    warn_cutoff = (today + timedelta(days=30)).isoformat()
-    vehicles = Vehicle.query.filter_by(is_active=True).all()
-    for v in vehicles:
-        if v.insurance_expiry and v.insurance_expiry <= warn_cutoff:
-            notify_user(v.user_id, f"Insurance for {v.brand} {v.model} ({v.reg_number}) expires on {v.insurance_expiry}.", "expiry", "Insurance Expiry Reminder", f"/vehicles/{v.id}")
-        if v.puc_expiry and v.puc_expiry <= warn_cutoff:
-            notify_user(v.user_id, f"PUC for {v.brand} {v.model} ({v.reg_number}) expires on {v.puc_expiry}.", "expiry", "PUC Expiry Reminder", f"/vehicles/{v.id}")
+    from services.maintenance_engine import compute_predictions
+    today=datetime.now(timezone.utc).date(); cutoff=(today+timedelta(days=30)).isoformat()
+    def once(v,title,message):
+        if Notification.query.filter_by(user_id=v.user_id,title=title,message=message).filter(Notification.created_at>=datetime.combine(today,datetime.min.time())).first():return
+        notify_user(v.user_id,message,"expiry",title,f"/vehicles/{v.id}")
+    for v in Vehicle.query.filter_by(is_active=True).all():
+        for name,expiry in (("Insurance",v.insurance_expiry),("PUC",v.puc_expiry)):
+            if expiry and today.isoformat() <= expiry <= cutoff:
+                once(v,f"{name} expiry reminder",f"{name} for {v.brand} {v.model} ({v.reg_number}) expires on {expiry}.")
+        urgent=[p["title"] for p in compute_predictions(v.id) if p["status"]=="red"]
+        if urgent:once(v,"Maintenance due",f"{v.brand} {v.model} ({v.reg_number}): check {', '.join(urgent)}.")

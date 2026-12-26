@@ -5,7 +5,7 @@ from flask import Blueprint, jsonify, request, session
 from auth_utils import generate_code, log_audit, login_required, role_required, sanitize
 from extensions import db
 from models import (
-    Garage,
+    Garage, TOWING_STAGES,
     ServiceBooking,
     ServiceStatusHistory,
     TowingLocationUpdate,
@@ -14,8 +14,9 @@ from models import (
     Vehicle,
 )
 from services.geo_service import get_road_route, haversine_km
+from services.location_discovery import valid_coords, discover, helplines, maps_search
 from services.notification_service import notify_user
-from services.storage_service import save_public_image
+from services.storage_service import save_private_image
 
 towing_bp = Blueprint("towing", __name__)
 
@@ -42,19 +43,45 @@ def _serialize_towing(t: TowingRequest) -> dict:
 def api_towing_providers():
     lat = request.args.get("lat", type=float)
     lng = request.args.get("lng", type=float)
-    garages = Garage.query.filter_by(is_active=True, offers_towing=True, is_available=True).all()
-    out = []
+    radius=request.args.get("radius",10,type=float)
+    state=request.args.get("state","")[:100]
+    if not 0<radius<=50 or ((lat is not None or lng is not None) and not valid_coords(lat,lng)):
+        return jsonify(success=False,message="Invalid pickup coordinates or search radius"),400
+    garages=Garage.query.filter_by(is_active=True,offers_towing=True,is_available=True).all()
+    out=[]
+    located=valid_coords(lat,lng)
     for g in garages:
-        d = g.to_dict()
-        if lat is not None and lng is not None and g.lat is not None and g.lng is not None:
-            route = get_road_route(g.lat, g.lng, lat, lng)
-            d["distance_km"] = route["distance_km"]
-            d["eta_mins"] = route["duration_mins"]
-            d["estimated_towing_charge"] = round(float(g.towing_base_charge or 500) + route["distance_km"] * float(g.towing_per_km_charge or 35), 2)
+        if located:
+            if not valid_coords(g.lat,g.lng):continue
+            straight=haversine_km(g.lat,g.lng,lat,lng)
+            if straight>min(radius,g.coverage_radius_km or 25):continue
+        d=g.to_dict()
+        if located:
+            route=get_road_route(g.lat,g.lng,lat,lng)
+            d.update(distance_km=straight,estimated_road_km=route["distance_km"],eta_mins=route["duration_mins"],
+                     estimated_towing_charge=round(float(g.towing_base_charge or 500)+route["distance_km"]*float(g.towing_per_km_charge or 35),2))
         out.append(d)
-    if lat is not None and lng is not None:
-        out.sort(key=lambda x: x.get("distance_km") or 9999)
-    return jsonify({"success": True, "data": out})
+    if located:out.sort(key=lambda x:x["distance_km"])
+    external=[];notice="";source=None
+    if located and request.args.get("external")=="true":
+        try:
+            external,source,notice=discover(lat,lng,radius,"towing")
+            # Recompute actual distances at the boundary; never trust stale provider distance.
+            valid=[]
+            for item in external:
+                if not valid_coords(item.get("lat"),item.get("lng")):continue
+                distance=haversine_km(lat,lng,float(item["lat"]),float(item["lng"]))
+                if distance<=radius:valid.append(dict(item,distance_km=round(distance,2)))
+            external=sorted(valid,key=lambda x:x["distance_km"])
+        except RuntimeError:notice="Live towing listings unavailable. Use the map search and helplines below."
+    elif not located:notice="Enter or confirm the pickup location to find the closest providers; this is only a registered partner directory."
+    return jsonify(success=True,data=out,external=external,source=source,notice=notice,helplines=helplines(state),
+        maps_url=maps_search(f"{lat},{lng}" if located else "", "towing"))
+
+
+@towing_bp.route("/api/roadside/helplines",methods=["GET"])
+def api_roadside_helplines():
+    return jsonify(success=True,data=helplines(request.args.get("state","")[:100]))
 
 
 @towing_bp.route("/api/towing/requests", methods=["POST"])
@@ -74,7 +101,7 @@ def api_create_towing_request():
 
     if not emergency_type or not pickup_address:
         return jsonify({"success": False, "message": "Emergency category and pickup location are required"}), 400
-    garage = Garage.query.filter_by(id=garage_id, is_active=True, offers_towing=True).first() if garage_id else None
+    garage = Garage.query.filter_by(id=garage_id, is_active=True, offers_towing=True, is_available=True).first() if garage_id else None
     if not garage:
         return jsonify({"success": False, "message": "No valid towing-enabled service centre selected."}), 400
 
@@ -83,8 +110,13 @@ def api_create_towing_request():
         if not v:
             return jsonify({"success": False, "message": "Selected vehicle not found"}), 404
 
-    plat = float(data["pickup_lat"]) if data.get("pickup_lat") else None
-    plng = float(data["pickup_lng"]) if data.get("pickup_lng") else None
+    plat = float(data["pickup_lat"]) if data.get("pickup_lat") not in (None,"") else None
+    plng = float(data["pickup_lng"]) if data.get("pickup_lng") not in (None,"") else None
+    if plat is not None or plng is not None:
+        if not valid_coords(plat,plng) or not valid_coords(garage.lat,garage.lng):
+            return jsonify(success=False,message="Valid pickup and provider coordinates required"),400
+        if haversine_km(garage.lat,garage.lng,plat,plng)>min(50,garage.coverage_radius_km or 25):
+            return jsonify(success=False,message="Pickup is outside this garage's towing coverage. Find a closer provider or use the roadside helplines."),409
     dist_km, eta_mins = None, None
     est_charge = Decimal(garage.towing_base_charge or Decimal("500.00"))
     if plat is not None and plng is not None and garage.lat is not None and garage.lng is not None:
@@ -95,7 +127,7 @@ def api_create_towing_request():
     photo_paths = []
     for f in files[:4]:
         if f and f.filename:
-            photo_paths.append("/" + save_public_image(f, subdir="towing", max_mb=6))
+            photo_paths.append("/api/private-image/" + save_private_image(f, session["user_id"], subdir="towing", max_mb=6))
 
     tcode = generate_code("TOW")
     treq = TowingRequest(
@@ -138,7 +170,15 @@ def api_cancel_towing(tid):
     t = TowingRequest.query.filter_by(id=tid, user_id=session["user_id"]).first()
     if not t:
         return jsonify({"success": False, "message": "Towing request not found"}), 404
+    if t.status=="Cancelled or unavailable":return jsonify(success=True,message="Towing request already cancelled")
+    if t.status not in ("Request submitted","Awaiting acceptance") or str(t.payment_status).lower()=="paid":
+        return jsonify(success=False,message="Contact the towing operator to cancel an accepted or paid request."),409
+    from services.payment_service import cancel_pending_attempt
+    try:cancel_pending_attempt(session["user_id"],"towing",t.id)
+    except ValueError as exc:
+        db.session.rollback();return jsonify(success=False,message=str(exc)),409
     t.status = "Cancelled or unavailable"
+    t.payment_status="Cancelled"
     db.session.add(TowingStatusHistory(towing_request_id=t.id, status="Cancelled or unavailable", notes="Cancelled by customer"))
     db.session.commit()
     return jsonify({"success": True, "message": "Towing request cancelled"})
@@ -183,8 +223,10 @@ def api_mechanic_update_towing_status(tid):
         return jsonify({"success": False, "message": "Towing request not found"}), 404
     data = request.get_json() or {}
     new_status = sanitize(data.get("status", ""))
-    if not new_status:
-        return jsonify({"success": False, "message": "Status is required"}), 400
+    if new_status not in TOWING_STAGES:
+        return jsonify({"success": False, "message": "Invalid towing stage"}), 400
+    if t.status in ("Towing completed","Cancelled or unavailable") or (t.status in TOWING_STAGES and TOWING_STAGES.index(new_status)<TOWING_STAGES.index(t.status)):
+        return jsonify(success=False,message="Invalid towing stage transition"),409
     t.status = new_status
     db.session.add(TowingStatusHistory(towing_request_id=t.id, status=new_status, notes=sanitize(data.get("notes", ""))))
 
@@ -224,6 +266,7 @@ def api_mechanic_towing_location(tid):
     data = request.get_json() or {}
     lat = float(data["lat"])
     lng = float(data["lng"])
+    if not (-90<=lat<=90 and -180<=lng<=180):return jsonify(success=False,message="Invalid coordinates"),400
     label = sanitize(data.get("label", f"{lat:.5f}, {lng:.5f}"))
     t.last_reported_location = label
     t.last_location_at = datetime.now(timezone.utc)

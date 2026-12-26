@@ -67,6 +67,7 @@ async function loadMechDashboard() {
   if (!res.success) { toast(res.message || 'Access denied', 'error'); return; }
   MECH_DATA = res.data;
   const g = MECH_DATA.garage;
+  if(!g){ document.getElementById('mechGarageTitle').textContent='Workshop profile not found'; toast('Please complete workshop registration.','error'); return; }
   document.getElementById('mechGarageTitle').textContent = g.name;
   const vb = document.getElementById('mechVerifBadge');
   vb.textContent = 'Status: ' + (MECH_DATA.verification_status || 'pending').toUpperCase();
@@ -95,7 +96,7 @@ function renderOverview() {
       <h5 class="fw-bold mb-3">7-Day Bookings &amp; Revenue Trend</h5>
       <canvas id="mechChart" height="100"></canvas>
     </div>`;
-  new Chart(document.getElementById('mechChart'), {
+  if (typeof Chart !== "undefined") new Chart(document.getElementById('mechChart'), {
     type: 'bar',
     data: {
       labels: MECH_DATA.daily_stats.map(x => x.date),
@@ -128,6 +129,7 @@ function renderBookings() {
             <button class="btn btn-sm btn-success" onclick="acceptBooking(${b.id})"><i class="fas fa-check me-1"></i>Accept</button>
             <button class="btn btn-sm btn-outline-danger" onclick="rejectBooking(${b.id})">Reject</button>` : ''}
           <button class="btn btn-sm btn-primary" onclick="openJobCardModal(${b.id})"><i class="fas fa-clipboard-check me-1"></i>Job Card / Inspect / Quote</button>
+          ${b.pending_cash_id && ["Final billing","Ready for pickup or delivery","Vehicle delivered","Service completed"].includes(b.status) ? `<button class="btn btn-sm btn-success" onclick="recordMechCash(${b.pending_cash_id})">Confirm cash received</button>` : ""}
           <a href="/api/bookings/${b.id}/invoice" target="_blank" class="btn btn-sm btn-outline-dark"><i class="fas fa-file-pdf"></i></a>
         </div>
       </div>
@@ -142,8 +144,12 @@ function renderBookings() {
     </div>`).join('') + `</div>`;
 }
 
+async function recordMechCash(pid) {
+  if(!confirm("Confirm you actually received the full cash payment?")) return;
+  const res=await api(`/api/payments/${pid}/confirm-cash`,{});toast(res.message,res.success?"success":"error");if(res.success)await loadMechDashboard();
+}
 async function acceptBooking(bid) {
-  const tech = prompt('Assign technician name:', MECH_DATA.mechanic.name) || MECH_DATA.mechanic.name;
+  const tech = prompt('Assign technician name:', MECH_DATA.mechanic?.name || "Technician") || MECH_DATA.mechanic?.name || "Technician";
   const res = await api(`/api/mechanic/bookings/${bid}/accept`, { technician_name: tech });
   toast(res.message, res.success ? 'success' : 'error');
   if (res.success) loadMechDashboard();
@@ -316,6 +322,7 @@ function renderTowing() {
           ${t.current_status === 'Awaiting acceptance' ? `
             <button class="btn btn-sm btn-success" onclick="acceptTowing(${t.id})">Accept &amp; Assign Operator</button>
             <button class="btn btn-sm btn-outline-danger" onclick="rejectTowing(${t.id})">Reject</button>` : ''}
+          ${t.pending_cash_id && ["Vehicle delivered to garage","Towing completed"].includes(t.current_status) ? `<button class="btn btn-sm btn-success" onclick="recordMechCash(${t.pending_cash_id})">Confirm cash received</button>` : ""}
           <button class="btn btn-sm btn-outline-info" onclick="shareTowLocation(${t.id})"><i class="fas fa-location-arrow me-1"></i>Share Operator GPS</button>
         </div>
       </div>
@@ -329,7 +336,7 @@ function renderTowing() {
 }
 
 async function acceptTowing(tid) {
-  const op = prompt('Towing operator name:', MECH_DATA.mechanic.name) || MECH_DATA.mechanic.name;
+  const op = prompt('Towing operator name:', MECH_DATA.mechanic?.name || "Technician") || MECH_DATA.mechanic?.name || "Technician";
   const phone = prompt('Operator phone:', MECH_DATA.garage.phone || '') || '';
   const truck = prompt('Tow truck reg number:', 'TS09TOW101') || 'TOW-01';
   const res = await api(`/api/mechanic/towing/${tid}/accept`, { operator_name: op, operator_phone: phone, tow_vehicle_number: truck });
@@ -356,6 +363,7 @@ function shareTowLocation(tid) {
 
 function renderGarageSettings() {
   const g = MECH_DATA.garage;
+  if(!g){ document.getElementById('mechGarageTitle').textContent='Workshop profile not found'; toast('Please complete workshop registration.','error'); return; }
   document.getElementById('mechGarage').innerHTML = `
     <div class="ac-card">
       <h5 class="fw-bold mb-3">Garage Profile &amp; Availability</h5>

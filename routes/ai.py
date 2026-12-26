@@ -14,10 +14,10 @@ from services.maintenance_engine import (
     calculate_health_score,
     compute_predictions,
     get_ml_metadata,
-    run_ml_prediction_for_vehicle,
+    run_ml_prediction_for_vehicle, infer_general_maintenance,
 )
 from services.pdf_service import build_damage_assessment_pdf
-from services.storage_service import save_public_image
+from services.storage_service import save_private_image, private_image_path
 
 ai_bp = Blueprint("ai", __name__)
 
@@ -82,7 +82,7 @@ def api_predict_ml(vid):
     if not v:
         return jsonify({"success": False, "message": "Vehicle not found"}), 404
     preds = run_ml_prediction_for_vehicle(v.id)
-    return jsonify({"success": True, "data": preds, "ml_metadata": get_ml_metadata()})
+    return jsonify({"success": True, "data": preds, "model_assessment": next((p["model_assessment"] for p in preds if "model_assessment" in p),{"status":"unavailable"}), "ml_metadata": get_ml_metadata()})
 
 
 @ai_bp.route("/api/ml/metrics", methods=["GET"])
@@ -138,17 +138,17 @@ def api_analyze_damage():
     reports_out = []
     for f in files[:6]:
         try:
-            rel_orig = save_public_image(f, subdir="damage", max_mb=10)
+            rel_orig = save_private_image(f, session["user_id"], "damage", max_mb=10)
         except ValueError as exc:
             return jsonify({"success": False, "message": str(exc)}), 400
 
-        abs_orig = os.path.join(current_app.root_path, rel_orig)
+        abs_orig = private_image_path(rel_orig)
         ann_name = f"ann_{secrets.token_hex(6)}.jpg"
-        rel_ann = f"static/uploads/damage_annotated/{ann_name}"
-        abs_ann = os.path.join(current_app.root_path, rel_ann)
+        rel_ann = f"user_{session['user_id']}/damage/{ann_name}"
+        abs_ann = private_image_path(rel_ann)
 
         try:
-            res = analyze_vehicle_damage_image(abs_orig, abs_ann, f"/{rel_ann}")
+            res = analyze_vehicle_damage_image(abs_orig, abs_ann, f"/api/private-image/{rel_ann}")
         except Exception as exc:
             return jsonify({"success": False, "message": f"Damage CV processing error: {exc}"}), 500
 
@@ -172,7 +172,7 @@ def api_analyze_damage():
 
         rep = DamageDetectionReport(
             user_id=session["user_id"], vehicle_id=vehicle_id,
-            original_image_path=f"/{rel_orig}", annotated_image_path=res["annotated_image_path"],
+            original_image_path=f"/api/private-image/{rel_orig}", annotated_image_path=res["annotated_image_path"],
             model_version=res["model_version"], is_confident=bool(res["is_confident"]),
             detections_json=json.dumps(res["detections"]), overall_severity=res["overall_severity"],
             estimated_cost_min=Decimal(str(cmin)),
@@ -220,7 +220,7 @@ def api_download_damage_image(rid):
     rep = DamageDetectionReport.query.filter_by(id=rid, user_id=session["user_id"]).first()
     if not rep:
         return jsonify({"success": False, "message": "Report not found"}), 404
-    abs_path = os.path.join(current_app.root_path, rep.annotated_image_path.lstrip("/"))
+    abs_path = private_image_path(rep.annotated_image_path.removeprefix("/api/private-image/")) if rep.annotated_image_path.startswith("/api/private-image/") else os.path.join(current_app.root_path, rep.annotated_image_path.lstrip("/"))
     if not os.path.exists(abs_path):
         return jsonify({"success": False, "message": "Image file not found"}), 404
     return send_file(abs_path, mimetype="image/jpeg", as_attachment=True, download_name=f"AutoCare_Damage_{rid}.jpg")
@@ -240,6 +240,13 @@ def api_assistant_chat():
     language = data.get("language", session.get("lang", "en"))
     if language not in ("en", "hi", "te"):
         language = "en"
+    from services.assistant_discovery import infer_language
+    language=infer_language(message,language)
+    loc=data.get("location")
+    if isinstance(loc,dict):
+        loc={k:loc.get(k) for k in ("lat","lng","label","state")}
+        loc["label"]=str(loc.get("label") or "")[:300];loc["state"]=str(loc.get("state") or "")[:100]
+    else:loc=None
     uid = session.get("user_id")
     vehicle_id = data.get("vehicle_id")
     if vehicle_id not in (None, ""):
@@ -253,11 +260,12 @@ def api_assistant_chat():
         vehicle_id = None
     res = generate_assistant_reply(message, language=language, user_id=uid,
                                    role=session.get("role", "customer"), vehicle_id=vehicle_id,
-                                   external_ai=data.get("external_ai") is True)
+                                   external_ai=data.get("external_ai") is True,location=loc,followup=data.get("followup") if isinstance(data.get("followup"),str) else None)
+    res["language"]=language
     # Guest questions are not persisted. Signed-in history is private and deletable.
     if uid:
         db.session.add(ChatbotLog(user_id=uid, language=language, message=message,
-                                 response=res["reply"], source=res["source"]))
+                                 response=("Live map lookup completed. Search again for current listings." if res["source"]=="live_locations" else res["reply"]), source=res["source"]))
         db.session.commit()
     return jsonify(success=True, data=res)
 
@@ -282,3 +290,25 @@ def api_assistant_capabilities():
     return jsonify(success=True, external_ai_available=bool(
         current_app.config.get("AI_ASSISTANT_EXTERNAL_ENABLED") and
         current_app.config.get("GEMINI_API_KEY") and current_app.config.get("GEMINI_MODEL")))
+
+@ai_bp.route("/api/private-image/<path:key>")
+@login_required
+def serve_private_image(key):
+    from models import RepairPhotograph, ServiceBooking, Garage, TowingRequest
+    from flask import send_file
+    uid=session["user_id"]
+    user_root=f"user_{uid}/"
+    if not key.startswith(user_root):
+        url="/api/private-image/"+key
+        photo=RepairPhotograph.query.filter_by(image_path=url).first()
+        g=Garage.query.filter_by(owner_user_id=uid).first()
+        if not g:return jsonify(success=False,message="Image not found"),404
+        repair_allowed=photo and ServiceBooking.query.filter_by(id=photo.booking_id,garage_id=g.id).first()
+        booking_allowed=any(url in json.loads(b.photos_json or "[]") for b in ServiceBooking.query.filter_by(garage_id=g.id).filter(ServiceBooking.photos_json.contains(url)).all())
+        tow_allowed=any(url in json.loads(t.photos_json or "[]") for t in TowingRequest.query.filter_by(destination_garage_id=g.id).filter(TowingRequest.photos_json.contains(url)).all())
+        if not (repair_allowed or booking_allowed or tow_allowed):
+            return jsonify(success=False,message="Image not found"),404
+    try: path=private_image_path(key)
+    except ValueError:return jsonify(success=False,message="Image not found"),404
+    if not os.path.isfile(path) or not path.lower().endswith(".jpg"):return jsonify(success=False,message="Image not found"),404
+    resp=send_file(path,mimetype="image/jpeg");resp.headers["Cache-Control"]="private, no-store";return resp

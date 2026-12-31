@@ -1,9 +1,11 @@
 import json
+from services.operations import clock, price
 from datetime import datetime, timezone, timedelta
 from decimal import Decimal
 from flask import Blueprint, jsonify, request, session
 from auth_utils import generate_code, role_required, sanitize
 from extensions import db
+from models import GarageServicePrice, ServiceCatalog
 from models import (
     Payment, ComponentHealthRecord,
     RepairPhotograph, MaintenanceRule, User, MechanicProfile, SERVICE_STAGES, AppointmentSlot,
@@ -54,12 +56,14 @@ def api_mechanic_dashboard():
     records=[]
     for b in bookings:
         jc=b.job_card
-        records.append({**_serialize_booking(b),"pickup_address":b.pickup_address,"pending_cash_id":cash.get(("booking",b.id)),"customer_name":b.customer.name if b.customer else "Customer","customer_phone":b.customer.phone if b.customer else "",
+        records.append({**_serialize_booking(b),"notes":b.notes,"pickup_address":b.pickup_address,"pending_cash_id":cash.get(("booking",b.id)),"customer_name":b.customer.name if b.customer else "Customer","customer_phone":b.customer.phone if b.customer else "",
             "odometer_at_booking":b.odometer,"estimated_price":float(b.estimated_amount or 0),
             "job_card": {"job_card_number":jc.job_card_number,"odometer_reading":jc.odometer_reading,"initial_condition":jc.initial_condition,"identified_issues":jc.identified_issues,"mechanic_notes":jc.mechanic_notes,
                 "photos":[{"image_path":p.image_path,"stage":p.stage_type} for p in RepairPhotograph.query.filter_by(booking_id=b.id).all()]} if jc else None})
     tow_records=[{**_serialize_towing(t),"pending_cash_id":cash.get(("towing",t.id)),"current_status":t.status,"customer_name": db.session.get(User,t.user_id).name} for t in towing]
-    return jsonify(success=True,data={"garage":g.to_dict(),"mechanic":{"name":u.name},"verification_status":mp.verification_status if mp else "pending","stats":stats,"counts":stats,
+    prices = {r.service_id:float(r.custom_price) for r in GarageServicePrice.query.filter_by(garage_id=g.id)}
+    catalogue = [dict(id=s.id,name=s.name,amount=prices.get(s.id,float(s.base_price))) for s in ServiceCatalog.query.filter_by(is_active=True)]
+    return jsonify(success=True,data={"catalogue":catalogue,"garage":g.to_dict(),"mechanic":{"name":u.name},"verification_status":mp.verification_status if mp else "pending","stats":stats,"counts":stats,
         "total_earnings":round(earnings,2),"rating_avg":g.rating_avg,"review_count":getattr(g,"rating_count",0),"bookings":records,"towing":tow_records,"towing_requests":tow_records,
         "daily_stats":[{"date":day,"bookings":sum(b.created_at.date().isoformat()==day for b in bookings),"earnings":sum(float(b.final_amount or 0) for b in bookings if b.payment_status=="Paid" and b.updated_at.date().isoformat()==day)} for day in days]})
 
@@ -71,6 +75,33 @@ def api_mechanic_garage():
     if request.method == "GET":
         return jsonify({"success": True, "data": g.to_dict() if g else None})
     data = request.get_json() or {}
+    if not g:
+        return jsonify(success=False,message="Garage not found"),404
+    try:
+        start = clock(data.get("opening_time", g.opening_time))
+        end = clock(data.get("closing_time", g.closing_time))
+        if end <= start:
+            raise ValueError()
+        data.update(opening_time=start.strftime("%I:%M %p"), closing_time=end.strftime("%I:%M %p"))
+        for key in ("towing_base_charge","towing_per_km_charge"):
+            if key in data:
+                setattr(g,key,price(data[key]))
+        rates = data.get("service_prices",{})
+        if not isinstance(rates,dict):
+            raise ValueError()
+        for key,value in rates.items():
+            service = ServiceCatalog.query.filter_by(id=int(key),is_active=True).first()
+            if not service:
+                raise ValueError()
+            amount = price(value)
+            row = GarageServicePrice.query.filter_by(garage_id=g.id,service_id=service.id).first()
+            if row:
+                row.custom_price = amount
+            else:
+                db.session.add(GarageServicePrice(garage_id=g.id,service_id=service.id,custom_price=amount))
+    except ValueError:
+        db.session.rollback()
+        return jsonify(success=False,message="Choose same-day opening and closing hours and positive service and towing prices."),400
     if g:
         for fld in ("name", "address", "city", "state", "pincode", "phone", "opening_time", "closing_time"):
             if fld in data:

@@ -159,7 +159,7 @@ async function loadGarages() {
           <h5 class="fw-bold mb-0">${esc(g.name)} ${g.is_verified ? '<i class="fas fa-check-circle text-primary small" title="Verified Business"></i>' : ''}</h5>
           <small class="text-muted">${esc(g.address)}, ${esc(g.city)}</small>
         </div>
-        <span class="badge bg-success">${Number(g.rating_avg || 0).toFixed(1)} ★</span>
+        <span class="badge bg-success">${g.rating_avg?Number(g.rating_avg).toFixed(1)+' ★':'Unrated'}</span>
       </div>
       <div class="small text-muted my-2">
         ${g.distance_km !== undefined ? `<strong class="text-primary">${g.distance_km} km</strong> • ` : ''}

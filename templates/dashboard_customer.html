@@ -33,6 +33,7 @@ async function loadCustomerDash() {
     : `<div class="rounded-circle bg-primary text-white d-grid place-items-center fw-bold fs-4" style="width:64px;height:64px">${esc(c.name[0].toUpperCase())}</div>`;
 
   root.innerHTML = `
+    ${d.active_bookings.length ? '<a class="task-banner" href="/tracking"><strong>Track your service · '+esc(d.active_bookings[0].status)+'</strong><span>View updates ↗</span></a>':''}
     <!-- Welcome Header -->
     <div class="ac-card mb-4" style="background:linear-gradient(135deg,#0B162C,#1E3A8A);color:#fff">
       <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
@@ -84,7 +85,7 @@ async function loadCustomerDash() {
         <a href="/orders" class="btn btn-outline-secondary btn-sm"><i class="fas fa-box me-1"></i>Track Order</a>
         <a href="/roadside" class="btn btn-outline-danger btn-sm"><i class="fas fa-truck-pickup me-1"></i>Request Towing</a>
         <a href="/nearby-mechanics" class="btn btn-outline-primary btn-sm"><i class="fas fa-comments me-1"></i>Contact Mechanic</a>
-        <a href="/account#invoicesTab" class="btn btn-outline-dark btn-sm"><i class="fas fa-file-pdf me-1"></i>Download Invoice</a>
+        <a href="#recentBills" class="btn btn-outline-dark btn-sm"><i class="fas fa-file-pdf me-1"></i>View invoices</a>
       </div>
     </div>
 
@@ -97,7 +98,7 @@ async function loadCustomerDash() {
     </div>
 
     <section class="ac-card mb-4">
-      <div class="d-flex flex-wrap justify-content-between gap-2 align-items-center mb-3"><h5 class="fw-bold mb-0"><i class="fas fa-wallet me-2 text-primary"></i>Payment overview</h5><a href="/account#invoicesTab" class="btn btn-sm btn-outline-primary">View invoices</a></div>
+      <div class="d-flex flex-wrap justify-content-between gap-2 align-items-center mb-3"><h5 class="fw-bold mb-0"><i class="fas fa-wallet me-2 text-primary"></i>Payment overview</h5><a href="#recentBills" class="btn btn-sm btn-outline-primary">View invoices</a></div>
       <div class="row g-3 mb-3">
         <div class="col-md-6"><div class="payment-metric"><div class="small text-muted">Previous payments</div><div class="fs-3 fw-bold text-success">${fmtINR(d.previous_payments)}</div><small class="text-muted">Confirmed payments · test payments are labelled</small></div></div>
         <div class="col-md-6"><div class="payment-metric"><div class="small text-muted">Pending payments</div><div class="fs-3 fw-bold">${fmtINR(d.pending_payments)}</div><small class="text-muted">${d.pending_payment_attempts.length?'Attempts awaiting confirmation':'No active payment attempts'}</small></div></div>
@@ -206,7 +207,7 @@ async function loadCustomerDash() {
       <div class="col-lg-6">
         <div class="ac-card h-100">
           <div class="d-flex justify-content-between align-items-center mb-3">
-            <h5 class="fw-bold mb-0">Recent Invoices &amp; Support</h5>
+            <h5 class="fw-bold mb-0" id="recentBills">Recent Invoices &amp; Support</h5>
             <a href="/account" class="small fw-semibold">Support Tickets (${d.counts.open_tickets}) &rarr;</a>
           </div>
           ${d.recent_invoices.length ? d.recent_invoices.map(inv => `

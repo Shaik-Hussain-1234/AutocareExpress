@@ -16,15 +16,8 @@
         <h5 class="fw-bold mb-3">Write a Verified Review</h5>
         <form onsubmit="submitReview(event)" class="row g-3">
           <div class="col-12">
-            <label class="form-label small">Review Target</label>
-            <select class="form-select" id="revTargetType">
-              <option value="garage">Service Centre / Garage</option>
-              <option value="product">Spare Part</option>
-            </select>
-          </div>
-          <div class="col-12">
-            <label class="form-label small">Garage or Product ID</label>
-            <input type="number" class="form-control" id="revTargetId" placeholder="e.g. 1" required>
+            <label class="form-label small">Completed service or delivered part</label>
+            <select class="form-select" id="revTargetId" required></select>
           </div>
           <div class="col-12">
             <label class="form-label small">Rating (1-5)</label>
@@ -59,6 +52,8 @@
 async function loadReviews() {
   const res = await fetchJSON('/api/reviews');
   const list = res.data || [];
+  const choices=res.choices||[];
+  document.getElementById('revTargetId').replaceChildren(new Option(choices.length?'Choose a purchase':'No purchases ready for review',''),...choices.map(c=>new Option(c.name,c.kind+'-'+c.id)));
   const box = document.getElementById('reviewsList');
   if (!list.length) {
     box.innerHTML = '<div class="text-muted">No reviews published yet.</div>';
@@ -79,8 +74,8 @@ async function loadReviews() {
 async function submitReview(e) {
   e.preventDefault();
   const res = await api('/api/reviews', {
-    target_type: val('revTargetType'),
-    target_id: Number(val('revTargetId')),
+    target_type: val('revTargetId').split('-')[0],
+    target_id: Number(val('revTargetId').split('-')[1]),
     rating: Number(val('revRating')),
     comment: val('revComment'),
   }, 'POST');

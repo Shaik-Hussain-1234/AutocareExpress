@@ -4,7 +4,8 @@ from datetime import datetime, timezone, timedelta
 from flask import Blueprint, jsonify, request, session
 from auth_utils import role_required, sanitize, slugify
 from extensions import db
-from models import SHIPMENT_STAGES, User, Order, OrderItem, Payment, Product, ReturnRequest, Review, SellerProfile, Shipment, ShipmentEvent
+from services.operations import price
+from models import ProductCategory, VehiclePartCompatibility, SHIPMENT_STAGES, User, Order, OrderItem, Payment, Product, ReturnRequest, Review, SellerProfile, Shipment, ShipmentEvent
 from services.notification_service import notify_user
 
 seller_bp = Blueprint("seller", __name__)
@@ -64,6 +65,15 @@ def api_seller_add_product():
     name = sanitize(data.get("name", ""))
     if not name:
         return jsonify({"success": False, "message": "Product name is required"}), 400
+    try:
+        amount = price(data.get("selling_price"))
+        mrp = price(data.get("mrp") or amount)
+        category = db.session.get(ProductCategory,int(data["category_id"])) if data.get("category_id") else None
+        stock = int(data.get("stock_quantity") or 0)
+        if amount > mrp or stock < 0 or (data.get("category_id") and not category):
+            raise ValueError()
+    except (TypeError,ValueError):
+        return jsonify(success=False,message="Check category, stock and price. Price must be positive and at most MRP."),400
     p = Product(
         seller_id=session["user_id"],
         category_id=int(data["category_id"]) if data.get("category_id") else None,
@@ -71,11 +81,21 @@ def api_seller_add_product():
         oem_part_number=sanitize(data.get("oem_part_number", "")),
         sku=sanitize(data.get("sku", "")) or None,
         description=sanitize(data.get("description", "")),
-        selling_price=Decimal(str(data.get("selling_price") or 0)),
-        mrp=Decimal(str(data.get("mrp") or data.get("selling_price") or 0)),
-        gst_rate=Decimal(str(data.get("gst_rate") or 18)),
+        selling_price=amount,
+        mrp=mrp,
+        gst_rate=category.default_gst_rate if category else 18,
         stock_quantity=max(0, int(data.get("stock_quantity") or 0)),
     )
+    rules = data.get("compatibilities", [])
+    if not isinstance(rules,list) or len(rules)>50:
+        return jsonify(success=False,message="Check compatibility list"),400
+    for row in rules:
+        if not isinstance(row,dict) or not isinstance(row.get("brand"),str) or not isinstance(row.get("model") or "",str):
+            return jsonify(success=False,message="Check vehicle details"),400
+        brand, model = sanitize(row["brand"]), sanitize(row.get("model") or "")
+        if not brand or max(len(brand),len(model))>80 or (brand.lower()=="universal" and model):
+            return jsonify(success=False,message="Enter a vehicle make for this model"),400
+        p.compatibilities.append(VehiclePartCompatibility(brand=brand, model=model or None, compatibility_status="seller_declared"))
     db.session.add(p)
     db.session.commit()
     return jsonify({"success": True, "message": "Product added", "data": {"id": p.id, "name": p.name}}), 201
@@ -93,7 +113,13 @@ def api_seller_manage_product(pid):
         return jsonify({"success": True, "message": "Product deleted"})
     data = request.get_json() or {}
     if "selling_price" in data:
-        p.selling_price = Decimal(str(data["selling_price"]))
+        try:
+            amount = price(data["selling_price"])
+            if p.mrp and amount > p.mrp:
+                raise ValueError()
+            p.selling_price = amount
+        except ValueError:
+            return jsonify(success=False,message="Enter a positive price up to MRP"),400
     if "stock_quantity" in data:
         p.stock_quantity = max(0, int(data["stock_quantity"]))
     db.session.commit()

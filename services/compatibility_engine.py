@@ -21,7 +21,7 @@ def check_product_compatibility(product: Product, vehicle: Vehicle) -> str:
     for r in rules:
         b = (r.brand or "").lower()
         if b == "universal":
-            return "Verified compatible"
+            return "Verified compatible" if r.compatibility_status=="verified_compatible" else "Compatibility requires confirmation"
         if b in (vehicle.brand or "").lower() or (vehicle.brand or "").lower() in b:
             if r.model and r.model.lower() not in (vehicle.model or "").lower():
                 continue

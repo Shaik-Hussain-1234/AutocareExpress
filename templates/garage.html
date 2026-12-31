@@ -124,6 +124,14 @@ async function initGarage() {
   vehiclesCache = vRes.data || [];
   garagesCache = gRes.data || [];
   specsCache = spRes.data || [];
+  for(const [brand,model,variant,transmission_type] of [
+    ['Honda','Activa 125','H-Smart','automatic'],['Honda','Activa 6G','Standard','automatic'],
+    ['TVS','Jupiter','Standard','automatic'],['Suzuki','Access 125','Standard','automatic'],
+    ['Hero','Splendor Plus','Standard','manual'],['Royal Enfield','Classic 350','Standard','manual'],
+    ['Bajaj','Pulsar 150','Standard','manual']]){
+    if(!specsCache.some(x=>x.brand===brand&&x.model===model&&x.variant===variant))
+      specsCache.push({brand,model,variant,transmission_type,fuel_type:'petrol'});
+  }
   const brands = [...new Set(specsCache.map(s => s.brand))].sort();
   document.getElementById('vBrandSelect').innerHTML = '<option value="">Select Manufacturer</option>' +
     brands.map(b => `<option value="${esc(b)}">${esc(b)}</option>`).join('') +

@@ -1,11 +1,12 @@
 import json
+from services.operations import within_hours
 from datetime import datetime, timezone
 from decimal import Decimal
 from flask import Blueprint, Response, jsonify, request, session
 from auth_utils import generate_code, log_audit, login_required, sanitize
 from extensions import db
 from models import (
-    AppointmentSlot,
+    GarageServicePrice, AppointmentSlot,
     CustomerApproval,
     Garage,
     RepairQuotation,
@@ -94,8 +95,9 @@ def api_garage_slots(gid):
         if datetime.strptime(dt,"%Y-%m-%d").date()<datetime.now(IST).date(): raise ValueError()
     except ValueError:
         return jsonify(success=False,message="Choose a valid future date"),400
-    if not db.session.get(Garage,gid):return jsonify(success=False,message="Garage not found"),404
-    slots=[_slot(gid,dt,t) for t in SLOTS]
+    garage = db.session.get(Garage,gid)
+    if not garage:return jsonify(success=False,message="Garage not found"),404
+    slots=[_slot(gid,dt,t) for t in SLOTS if within_hours(garage,t)]
     db.session.commit()
     return jsonify({"success": True, "data": [{
         "time_slot": s.slot_time,
@@ -155,7 +157,7 @@ def api_create_booking():
 
     service_mode = sanitize(str(data.get("service_mode", "garage_visit"))).lower()
     pickup_address = sanitize(str(data.get("pickup_address", "")))
-    if time_slot not in SLOTS or not future_slot(sched_date[:10],time_slot) or service_mode not in ("garage_visit","pickup_drop") or odometer < 0:
+    if not within_hours(garage,time_slot) or time_slot not in SLOTS or not future_slot(sched_date[:10],time_slot) or service_mode not in ("garage_visit","pickup_drop") or odometer < 0:
         return jsonify(success=False,message="Invalid appointment slot or service mode"),400
     if service_mode == "pickup_drop" and not pickup_address:
         return jsonify({"success": False, "message": "Pickup address is required for Pickup & Drop"}), 400
@@ -169,7 +171,11 @@ def api_create_booking():
     if len(svcs) != len(set(service_ids)):
         return jsonify({"success": False, "message": "Selected services not found"}), 404
 
-    est_total = sum(Decimal(str(s.base_price)) for s in svcs)
+    prices = {r.service_id:r.custom_price for r in GarageServicePrice.query.filter_by(garage_id=garage.id,is_offered=True)}
+    est_total = sum(prices.get(s.id,s.base_price) for s in svcs)
+    if "expected_estimate" in data and str(data["expected_estimate"]) != f"{est_total:.2f}":
+        db.session.rollback()
+        return jsonify(success=False,message="Workshop prices changed. Refresh and review the new estimate."),409
     photo_paths = []
     for f in files[:4]:
         if f and f.filename:
@@ -189,7 +195,7 @@ def api_create_booking():
     db.session.add(b)
     db.session.flush()
     for s in svcs:
-        db.session.add(ServiceBookingItem(booking_id=b.id, service_id=s.id, service_name=s.name, price=s.base_price, tax_rate=s.tax_rate))
+        db.session.add(ServiceBookingItem(booking_id=b.id, service_id=s.id, service_name=s.name, price=prices.get(s.id,s.base_price), tax_rate=s.tax_rate))
     db.session.add(ServiceStatusHistory(booking_id=b.id, status="Booking submitted", notes="Booking created by customer", updated_by_user_id=uid))
     db.session.commit()
 
@@ -247,7 +253,7 @@ def api_reschedule_booking(bid):
     data=request.get_json(silent=True) or {}
     day=str(data.get("scheduled_date",b.scheduled_date));time=str(data.get("time_slot",b.time_slot))
     try:
-        if datetime.strptime(day,"%Y-%m-%d").date()<datetime.now(IST).date() or time not in SLOTS or not future_slot(day,time): raise ValueError()
+        if datetime.strptime(day,"%Y-%m-%d").date()<datetime.now(IST).date() or not within_hours(b.garage,time) or time not in SLOTS or not future_slot(day,time): raise ValueError()
     except ValueError: return jsonify(success=False,message="Invalid appointment date or time"),400
     if (day,time)!=(b.scheduled_date,b.time_slot):
         if ServiceBooking.query.filter_by(user_id=b.user_id,garage_id=b.garage_id,scheduled_date=day,time_slot=time,vehicle_number=b.vehicle_number).filter(ServiceBooking.status.notin_(CLOSED)).first():

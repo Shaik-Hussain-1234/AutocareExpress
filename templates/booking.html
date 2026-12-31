@@ -140,7 +140,10 @@ let bkRequest=0, bookableGarages=[];
 async function initBooking() {
   const today = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Kolkata'});
   document.getElementById('bDate').min = today;
-  document.getElementById('bDate').value = today;
+  const requestedDate = new URLSearchParams(location.search).get('date');
+  const dateInput = document.getElementById('bDate');
+  dateInput.value = requestedDate || today;
+  if (!dateInput.value || dateInput.value < today) dateInput.value = today;
 
   const [meRes, sRes] = await Promise.all([fetchJSON('/api/me'), fetchJSON('/api/services')]);
   servicesList = sRes.data || [];
@@ -221,11 +224,13 @@ function toggleSvc(id) {
 }
 
 function updateEstimate() {
-  const sel = servicesList.filter(s => selectedServiceIds.has(s.id));
+  const rates = bookableGarages.find(g=>g.id===Number(val('bGarageId')))?.service_prices || {};
+  const sel = servicesList.filter(s => selectedServiceIds.has(s.id)).map(s=>({...s,base_price:rates[s.id]??s.base_price}));
   const total = sel.reduce((a, b) => a + Number(b.base_price || 0), 0);
   document.getElementById('bSummaryItems').innerHTML = sel.length
     ? sel.map(s => `<div class="d-flex justify-content-between py-1 border-bottom"><span>${esc(s.name)}</span><span>${fmtINR(s.base_price)}</span></div>`).join('')
     : 'Select at least one package or service.';
+  document.getElementById('bEstTotal').dataset.amount=total.toFixed(2);
   document.getElementById('bEstTotal').textContent = fmtINR(total);
 }
 
@@ -281,7 +286,9 @@ function showChoice(g,button,partner){
   byId('bSlot').disabled=!partner;
   byId('callTime').hidden=partner;
   byId('slotTitle').textContent=partner?'Time Slot *':'Preferred time · confirm by phone';
-  byId('chosenWork').innerHTML='<div class="alert alert-success"><strong>✓ '+esc(g.name)+'</strong> '+phoneLink(g)+'<div class="small mt-1">'+(partner?'Choose an available time below in Step 5.':'Choose a preferred date and time below, then call the workshop. No online reservation is sent.')+'</div></div>';
+  const mobile=String(g.phone||'').replace(/[^0-9]/g,'').replace(/^(?:91|0)(?=[6-9]\d{9}$)/,'');
+  const chat=!g.is_demo&&/^[6-9]\d{9}$/.test(mobile)?'<a class="btn btn-sm btn-outline-success ms-1" rel="noopener noreferrer" target="_blank" href="https://wa.me/91'+mobile+'?text='+encodeURIComponent('Hello, I found your workshop on AutoCare Express. Could you confirm service availability?')+'">WhatsApp enquiry</a>':'';
+  byId('chosenWork').innerHTML='<div class="alert alert-success"><strong>✓ '+esc(g.name)+'</strong> '+phoneLink(g)+chat+'<div class="small mt-1">'+(partner?'Choose an available time below in Step 5.':'Choose a preferred date and time below, then call the workshop. No online reservation is sent.')+'</div></div>';
 }
 async function loadNearbyWorkshops() {
   document.getElementById('sendBooking').disabled=true;
@@ -300,7 +307,7 @@ async function loadNearbyWorkshops() {
   byId('slotTitle').textContent='Time Slot *';
   byId('sendBooking').textContent='Request Service Booking';
   const prior=Number(val('bGarageId')); bookableGarages=[];
-  document.getElementById('bGarageId').value='';
+  document.getElementById('bGarageId').value=''; updateEstimate();
   document.getElementById('bSlot').innerHTML='<option value="">Choose a workshop in Step 4</option>';
   document.getElementById('bSelectedGarageLabel').textContent='No workshop selected';
   bkLayer?.clearLayers();
@@ -344,7 +351,7 @@ async function loadNearbyWorkshops() {
     const g=ext[Number(btn.dataset.contact)];
     showChoice(g,btn,false);
     byId('sendBooking').textContent='Phone confirmation required';
-    document.getElementById('bGarageId').value='';
+    document.getElementById('bGarageId').value=''; updateEstimate();
     document.querySelectorAll('[data-garage-id]').forEach(b=>b.classList.remove('btn-primary'));
     document.getElementById('bSelectedGarageLabel').textContent=g.name+' · Contact this workshop directly to confirm availability.';
     slot.replaceChildren(new Option('Direct enquiry only · no online calendar',''));
@@ -364,7 +371,7 @@ async function loadNearbyWorkshops() {
 }
 function selectGarage(gid) {
   const g=bookableGarages.find(x=>x.id===gid);if(!g)return;
-  document.getElementById('bGarageId').value=gid;
+  document.getElementById('bGarageId').value=gid; updateEstimate();
   document.getElementById('bSelectedGarageLabel').textContent='Selected Workshop: '+g.name;
   showChoice(g,document.querySelector('[data-garage-id="'+gid+'"]'),true);
   byId('sendBooking').textContent='Request Service Booking';
@@ -399,6 +406,7 @@ async function submitBooking(e) {
   selectedServiceIds.forEach(id => fd.append('service_ids', id));
   if (val('bVehicleId')) fd.append('vehicle_id', val('bVehicleId'));
   fd.append('vehicle_number', val('bVehicleNo').toUpperCase());
+  fd.append('expected_estimate',byId('bEstTotal').dataset.amount);
   fd.append('garage_id', val('bGarageId'));
   fd.append('scheduled_date', val('bDate'));
   fd.append('time_slot', val('bSlot'));

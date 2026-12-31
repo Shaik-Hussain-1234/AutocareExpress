@@ -101,6 +101,8 @@ function renderBooking(b) {
   const pct = b.progress_pct || 0;
   const quots = b.quotations || [];
   const hist = b.status_history || [];
+  const milestones=['Request','Confirmed','Inspection','Repair','Handover'];
+  const step=pct>=89?4:pct>=57?3:pct>=31?2:pct>=10?1:0;
   card.innerHTML = `
     <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
       <div>
@@ -114,6 +116,7 @@ function renderBooking(b) {
       </div>
     </div>
 
+    ${['Cancelled','Rejected'].includes(b.status)?'':`<ol class="journey">${milestones.map((label,i)=>`<li class="${i<=step?'reached':''}" ${i===step?'aria-current="step"':''}>${label}</li>`).join('')}</ol>`}
     <div class="progress mb-3" style="height:12px">
       <div class="progress-bar bg-primary" style="width:${pct}%">${pct}%</div>
     </div>

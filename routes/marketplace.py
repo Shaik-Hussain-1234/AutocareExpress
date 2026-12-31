@@ -1,3 +1,4 @@
+from services.operations import included_tax
 from decimal import Decimal
 import math
 from flask import Blueprint, jsonify, request, session
@@ -29,9 +30,9 @@ def _serialize_product(p: Product, vehicle: Vehicle = None) -> dict:
         "name": p.name, "brand": p.brand, "oem_part_number": p.oem_part_number,
         "sku": p.sku, "description": p.description, "selling_price": float(p.selling_price),
         "price": float(p.selling_price), "mrp": float(p.mrp or p.selling_price),
-        "gst_rate": float(p.gst_rate or 18), "stock_qty": p.stock_quantity,
+        "gst_rate": float(p.gst_rate if p.gst_rate is not None else 18), "stock_qty": p.stock_quantity,
         "category_name": p.category.name if p.category else "Spare Part",
-        "rating_avg": float(p.rating_avg or 4.5), "is_oem_verified": p.is_oem_verified, "is_demo": p.is_demo,
+        "rating_avg": (float(p.rating_avg or 0) if p.review_count else 0), "is_oem_verified": p.is_oem_verified, "is_demo": p.is_demo,
         "warranty_months": p.warranty_months, "delivery_days_est": p.delivery_days_est,
     }
     if vehicle:
@@ -88,7 +89,7 @@ def api_list_shops():
             "product_count": len(prods),
             "brands": brands,
             "categories": cats,
-            "rating_avg": round(sum(float(p.rating_avg or 4.5) for p in prods) / len(prods), 1) if prods else 0.0,
+            "rating_avg": round(sum((float(p.rating_avg or 0) if p.review_count else 0) for p in prods) / len(prods), 1) if prods else 0.0,
         })
     if sort_by == "rating":
         out.sort(key=lambda x: x["rating_avg"], reverse=True)
@@ -245,14 +246,14 @@ def _cart_summary(cart: ShoppingCart, coupon_code: str = None) -> dict:
         if not p or not p.is_active:
             continue
         up = Decimal(str(p.selling_price))
-        gst = Decimal(str(p.gst_rate or 18))
+        gst = Decimal(str(p.gst_rate if p.gst_rate is not None else 18))
         line_sub = up * ci.quantity
-        line_tax = (line_sub * gst / Decimal("100")).quantize(Decimal("0.01"))
+        line_tax = included_tax(line_sub, gst)
         sub += line_sub
         tax += line_tax
         items_out.append({
             "product_id": p.id, "product_name": p.name, "quantity": ci.quantity,
-            "unit_price": float(up), "gst_rate": float(gst), "line_total": float(line_sub + line_tax),
+            "unit_price": float(up), "gst_rate": float(gst), "line_total": float(line_sub),
         })
     discount = Decimal("0.00")
     if coupon_code:
@@ -265,7 +266,7 @@ def _cart_summary(cart: ShoppingCart, coupon_code: str = None) -> dict:
             else:
                 discount = min(sub, cp.discount_value)
     shipping = Decimal("0.00") if sub >= Decimal("1000.00") or sub == 0 else Decimal("79.00")
-    total = max(Decimal("0.00"), sub + tax + shipping - discount)
+    total = max(Decimal("0.00"), sub + shipping - discount)
     shop_name = None
     shop_address = None
     if cart.items and cart.items[0].product:

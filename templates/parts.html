@@ -96,7 +96,7 @@ async function initShopsPage() {
     const savedVid = new URLSearchParams(location.search).get('vehicle_id') || localStorage.getItem('ac_selected_vehicle_id');
     if (savedVid) document.getElementById('shopVehicleId').value = savedVid;
   }
-  const q = new URLSearchParams(location.search).get('q');
+  const q = new URLSearchParams(location.search).get('q') || new URLSearchParams(location.search).get('search');
   if (q) document.getElementById('shopSearch').value = q;
   loadShops();
 }

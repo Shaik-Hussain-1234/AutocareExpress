@@ -2,7 +2,7 @@ import requests
 from flask import Blueprint, current_app, jsonify, request, session
 from auth_utils import login_required, sanitize
 from extensions import db, limiter
-from models import FavoriteGarage, Garage, Message, Notification, Product, Review, ServiceCatalog, SupportTicket, WarrantyRecord
+from models import GarageServicePrice, Order, OrderItem, ServiceBooking, FavoriteGarage, Garage, Message, Notification, Product, Review, ServiceCatalog, SupportTicket, WarrantyRecord
 from services.geo_service import haversine_km
 from services.google_places_service import geocode_address, nearby_places
 from services.osm_places_service import nearby_osm_places
@@ -93,9 +93,13 @@ def api_list_garages():
         return jsonify(success=False,message="Valid coordinates required"),400
     if valid_coords(lat,lng) and max_dist is None:max_dist=50
     rows = Garage.query.filter_by(is_active=True).all()
+    prices = {}
+    for rate in GarageServicePrice.query.filter_by(is_offered=True):
+        prices.setdefault(rate.garage_id,{})[rate.service_id] = float(rate.custom_price)
     out = []
     for g in rows:
         d = g.to_dict()
+        d["service_prices"] = prices.get(g.id,{})
         d["is_registered"] = True
         if q_txt and q_txt not in (g.name + " " + g.address + " " + (g.city or "") + " " + (g.pincode or "")).lower():
             continue
@@ -213,11 +217,18 @@ def api_warranties():
     return jsonify({"success": True, "data": [{"id": w.id, "item_name": w.item_name, "expiry_date": w.expiry_date} for w in rows]})
 
 
+def review_choices(uid):
+    garages = db.session.query(Garage.id, Garage.name).join(ServiceBooking, ServiceBooking.garage_id==Garage.id).filter(ServiceBooking.user_id==uid,ServiceBooking.status=="Service completed").distinct()
+    parts = db.session.query(Product.id, Product.name).join(OrderItem, OrderItem.product_id==Product.id).join(Order, Order.id==OrderItem.order_id).filter(Order.user_id==uid,Order.order_status=="delivered").distinct()
+    done = {(r.target_type,r.target_id) for r in Review.query.filter_by(user_id=uid,is_verified_purchase=True)}
+    return [{"kind":kind,"id":i,"name":name} for kind,rows in (("garage",garages),("product",parts)) for i,name in rows if (kind,i) not in done]
+
+
 @social_bp.route("/api/reviews", methods=["GET", "POST"])
 def api_reviews():
     if request.method == "GET":
-        rows = Review.query.order_by(Review.created_at.desc()).limit(30).all()
-        return jsonify({"success": True, "data": [{
+        rows = Review.query.filter_by(is_verified_purchase=True).order_by(Review.created_at.desc()).limit(30).all()
+        return jsonify({"success": True, "choices": review_choices(session["user_id"]) if session.get("user_id") else [], "data": [{
             "id": r.id, "user_name": r.user.name if r.user else "Customer",
             "target_type": r.target_type, "target_id": r.target_id,
             "rating": r.rating, "title": r.title, "comment": r.comment,
@@ -225,12 +236,20 @@ def api_reviews():
     if not session.get("user_id"):
         return jsonify({"success": False, "message": "Login required"}), 401
     data = request.get_json() or {}
-    r = Review(
+    choice = next((item for item in review_choices(session["user_id"]) if item["id"]==data.get("target_id") and item["kind"]==data.get("target_type")),None)
+    if not choice or data.get("rating") not in range(1,6):
+        return jsonify(success=False,message="Select a completed service or delivered product and a rating"),400
+    r = Review(is_verified_purchase=True,
         user_id=session["user_id"], target_type=sanitize(data.get("target_type", "garage")),
         target_id=int(data.get("target_id") or 1), rating=max(1, min(5, int(data.get("rating") or 5))),
         comment=sanitize(data.get("comment", "")),
     )
     db.session.add(r)
+    db.session.flush()
+    target = db.session.get(Garage if r.target_type=="garage" else Product,r.target_id)
+    ratings = Review.query.filter_by(target_type=r.target_type,target_id=r.target_id,is_verified_purchase=True)
+    target.review_count = ratings.count()
+    target.rating_avg = float(ratings.with_entities(db.func.avg(Review.rating)).scalar())
     db.session.commit()
     return jsonify({"success": True, "message": "Review published"}), 201
 

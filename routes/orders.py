@@ -1,5 +1,6 @@
 import json
 from datetime import datetime, timedelta, timezone
+from services.operations import included_tax
 from decimal import Decimal
 from flask import Blueprint, current_app, jsonify, request, session
 from auth_utils import generate_code, log_audit, login_required, sanitize, validate_phone
@@ -78,9 +79,9 @@ def api_create_order():
         if not p or not p.is_active or p.stock_quantity < ci.quantity:
             return jsonify({"success": False, "message": f"Insufficient stock for {p.name if p else 'item'}"}), 400
         up = Decimal(str(p.selling_price))
-        gst = Decimal(str(p.gst_rate or 18))
+        gst = Decimal(str(p.gst_rate if p.gst_rate is not None else 18))
         lsub = up * ci.quantity
-        ltax = (lsub * gst / Decimal("100")).quantize(Decimal("0.01"))
+        ltax = included_tax(lsub, gst)
         sub += lsub
         tax += ltax
         sellers.add(p.seller_id)
@@ -90,7 +91,7 @@ def api_create_order():
         warr_exp = (datetime.now(timezone.utc).date() + timedelta(days=30 * p.warranty_months)).isoformat() if p.warranty_months else None
         order_items.append(OrderItem(
             product_id=p.id, seller_id=p.seller_id, product_name=p.name, quantity=ci.quantity,
-            unit_price=up, gst_rate=gst, tax_amount=ltax, line_total=lsub + ltax,
+            unit_price=up, gst_rate=gst, tax_amount=ltax, line_total=lsub,
             warranty_months=p.warranty_months, warranty_expiry=warr_exp,
         ))
 
@@ -105,10 +106,10 @@ def api_create_order():
                 discount = cp.max_discount
 
     shipping = Decimal("0.00") if sub >= Decimal("1000.00") else Decimal("79.00")
-    total = max(Decimal("0.00"), sub + tax + shipping - discount)
+    total = max(Decimal("0.00"), sub + shipping - discount)
 
     o = Order(
-        order_number=generate_code("ORD"), user_id=uid, subtotal=sub, tax_amount=tax,
+        order_number=generate_code("ORD"), user_id=uid, subtotal=sub-tax, tax_amount=tax,
         discount_amount=discount, shipping_fee=shipping, total_amount=total,
         coupon_code=coupon_code, payment_method=pay_method,
         payment_status="cod_pending" if pay_method == "cod" else "pending",

@@ -191,7 +191,7 @@ class Garage(db.Model):
     coverage_radius_km = db.Column(db.Integer, default=25)
     specializations_json = db.Column(db.Text, default="[]")
     photos_json = db.Column(db.Text, default="[]")
-    rating_avg = db.Column(db.Float, default=4.5)
+    rating_avg = db.Column(db.Float, default=0)
     review_count = db.Column(db.Integer, default=0)
     is_available = db.Column(db.Boolean, default=True, nullable=False)
     is_verified = db.Column(db.Boolean, default=False, nullable=False)
@@ -224,7 +224,7 @@ class Garage(db.Model):
             "towing_per_km_charge": float(self.towing_per_km_charge or 35),
             "specializations": ", ".join(specs) if isinstance(specs, list) else str(specs),
             "specializations_list": specs,
-            "rating_avg": float(self.rating_avg or 0),
+            "rating_avg": float(self.rating_avg or 0) if self.review_count else 0,
             "review_count": self.review_count,
             "is_available": self.is_available,
             "is_verified": self.is_verified,
@@ -724,7 +724,7 @@ class Product(db.Model):
     is_oem_verified = db.Column(db.Boolean, default=False)
     stock_quantity = db.Column(db.Integer, default=0, nullable=False)
     low_stock_threshold = db.Column(db.Integer, default=5)
-    rating_avg = db.Column(db.Float, default=4.5)
+    rating_avg = db.Column(db.Float, default=0)
     review_count = db.Column(db.Integer, default=0)
     is_active = db.Column(db.Boolean, default=True)
     is_demo = db.Column(db.Boolean, default=False)

@@ -1071,3 +1071,10 @@ class RewardTransaction(db.Model):
     discount=db.Column(db.Numeric(10,2),nullable=False,default=Decimal("0.00"))
     created_at=db.Column(db.DateTime,nullable=False,default=utcnow)
     __table_args__=(db.UniqueConstraint("booking_id","kind",name="uq_reward_booking_kind"),)
+
+
+class MerchantUPI(db.Model):
+    __tablename__ = "merchant_upi"
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    vpa = db.Column(db.String(80), nullable=False)
+    payee = db.Column(db.String(70), nullable=False)

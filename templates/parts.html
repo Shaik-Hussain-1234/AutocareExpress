@@ -50,6 +50,9 @@
 
   <div class="row g-4">
     <div class="col-lg-8" id="shopListCol">
+      <label class="mb-3">Nearby search radius <select class="form-select" id="partsRadius" onchange="loadShops()"><option value="5">5 km</option><option value="10" selected>10 km</option><option value="20">20 km</option><option value="50">50 km</option></select></label>
+      <div id="externalParts" aria-live="polite"></div>
+      <h5 class="mt-3">AutoCare stores</h5>
       <div class="row g-3" id="shopsGrid">
         <div class="col-12"><div class="ac-card text-center py-5 text-muted"><i class="fas fa-spinner fa-spin me-2"></i>Loading spare parts shops...</div></div>
       </div>
@@ -64,9 +67,9 @@
 {% block scripts %}
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-let sMap = L.map('shopsMap').setView([20.5937, 78.9629], 5);
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap' }).addTo(sMap);
-let sLayer = L.layerGroup().addTo(sMap);
+let sMap = typeof L==='undefined'?null:L.map('shopsMap').setView([20.5937, 78.9629], 5);
+if(sMap)L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap' }).addTo(sMap);
+let sLayer = sMap?L.layerGroup().addTo(sMap):null, shopRequest=0;
 let sTimer = null;
 
 function debounceShopSearch() { clearTimeout(sTimer); sTimer = setTimeout(loadShops, 300); }
@@ -76,7 +79,7 @@ function switchShopView(mode, btn) {
   btn.classList.add('active');
   document.getElementById('shopListCol').classList.toggle('d-none', mode !== 'list');
   document.getElementById('shopMapCol').classList.toggle('d-none', mode !== 'map');
-  if (mode === 'map') setTimeout(() => sMap.invalidateSize(), 150);
+  if (mode === 'map') setTimeout(() => sMap?.invalidateSize(), 150);
 }
 
 function saveSelectedVehicle() {
@@ -99,6 +102,10 @@ async function initShopsPage() {
 }
 
 async function loadShops() {
+  const token=++shopRequest;
+  const external=document.getElementById('externalParts');
+  external.textContent='';
+
   const loc = getSavedLocation();
   if (loc && loc.label) document.getElementById('shopLocBanner').textContent = `Showing spare parts shops near ${loc.label}`;
   const params = new URLSearchParams({ sort: val('shopSort') });
@@ -108,21 +115,38 @@ async function loadShops() {
   if (document.getElementById('fVerified').checked) params.set('verified', 'true');
   if (loc && loc.lat && loc.lng) {
     params.set('lat', loc.lat); params.set('lng', loc.lng);
-    sMap.setView([loc.lat, loc.lng], 11);
+    sMap?.setView([loc.lat, loc.lng], 11);
   }
 
   const res = await fetchJSON('/api/shops?' + params.toString());
-  const list = res.data || [];
-  sLayer.clearLayers();
+  if(token!==shopRequest)return;
+  if(!['delivery','pickup','verified'].some(key=>params.has(key))){
+    const link='<a target="_blank" rel="noopener" href="'+esc(googleSearchLink(loc,'parts',val('shopSearch')))+'">Find more shops on Google Maps</a>';
+    external.innerHTML=link;
+    if(params.has('lat')){
+      params.set('kind','parts');params.set('radius',val('partsRadius'));
+      external.insertAdjacentHTML('afterbegin','<p>Finding nearby parts shops…</p>');
+      fetchJSON('/api/nearby-businesses?'+params).then(result=>{
+        if(token!==shopRequest)return;
+        const rows=result.data||[];
+        external.innerHTML='<h5>Nearby parts shops · '+rows.length+'</h5><small>'+esc(result.source||result.message||'')+' '+esc(result.notice||'')+'</small>'+
+          rows.map(g=>externalBusinessCard(g)).join('')+link;
+        for(const g of rows)if(sLayer && g.lat!=null && g.lng!=null && result.source==='OpenStreetMap')
+          L.marker([g.lat,g.lng]).bindPopup(esc(g.name)).addTo(sLayer);
+      });
+    }else external.insertAdjacentHTML('afterbegin','<p>Set your location to see nearby shops.</p>');
+  }
+  const list = (res.data || []).filter(s=>s.distance_km==null||Number(s.distance_km)<=Number(val('partsRadius')));
+  sLayer?.clearLayers();
   const grid = document.getElementById('shopsGrid');
   if (!list.length) {
-    grid.innerHTML = '<div class="col-12"><div class="ac-card text-center py-5 text-muted">No spare parts shops matched your filters.</div></div>';
+    grid.innerHTML = '<div class="col-12"><div class="ac-card text-center py-5 text-muted">No registered AutoCare stores match these filters.</div></div>';
     return;
   }
 
   const vid = val('shopVehicleId');
   grid.innerHTML = list.map(s => {
-    if (s.lat && s.lng) L.marker([s.lat, s.lng]).bindPopup(`<strong>${esc(s.store_name)}</strong><br>${esc(s.city)}`).addTo(sLayer);
+    if (sLayer && s.lat && s.lng) L.marker([s.lat, s.lng]).bindPopup(`<strong>${esc(s.store_name)}</strong><br>${esc(s.city)}`).addTo(sLayer);
     const shopUrl = `/shop/${s.seller_id}` + (vid ? `?vehicle_id=${vid}` : '');
     return `<div class="col-md-6">
       <div class="ac-card ac-card-hover h-100 d-flex flex-column justify-content-between">
@@ -133,10 +157,10 @@ async function loadShops() {
               <h5 class="fw-bold mb-0">${esc(s.store_name)}</h5>
               <small class="text-muted">${esc(s.store_address || '')}, ${esc(s.city || '')}</small>
             </div>
-            <span class="badge bg-success">${Number(s.rating_avg || 4.5).toFixed(1)} ★</span>
+            <span class="badge bg-success">${s.rating_avg ? Number(s.rating_avg).toFixed(1)+' ★' : 'Unrated'}</span>
           </div>
           <div class="small text-muted my-2">
-            ${s.distance_km !== null && s.distance_km !== undefined ? `<strong class="text-primary">${s.distance_km} km</strong> • ` : ''}
+            ${s.distance_km !== null && s.distance_km !== undefined ? `<strong class="text-primary">${s.distance_km} km</strong> • ` : 'Distance unknown · '}
             ${esc(s.opening_time)} – ${esc(s.closing_time)} • ${s.product_count} products
           </div>
           <div class="d-flex flex-wrap gap-1 mb-3">

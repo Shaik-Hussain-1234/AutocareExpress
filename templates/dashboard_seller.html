@@ -8,6 +8,7 @@
       <div id="sellerStoreTitle" class="fw-bold">Loading...</div>
       <span id="sellerVerifBadge" class="badge bg-secondary mt-1">Checking...</span>
     </div>
+    <a href="/business/payments" class="dash-nav-btn d-block text-decoration-none">Payments &amp; Google Maps</a>
     <button class="dash-nav-btn active" onclick="showSellerTab('overview', this)"><i class="fas fa-chart-line"></i> Sales &amp; Analytics</button>
     <button class="dash-nav-btn" onclick="showSellerTab('catalogue', this)"><i class="fas fa-boxes"></i> Product Catalogue</button>
     <button class="dash-nav-btn" onclick="showSellerTab('orders', this)"><i class="fas fa-shipping-fast"></i> Orders &amp; Shipments</button>
@@ -152,6 +153,7 @@ function renderSellerOrders() {
         <div><strong class="mono">${esc(o.order_number)}</strong> <span class="badge bg-primary">${esc(sh.current_stage || o.order_status)}</span> <span class="badge bg-secondary">${esc(o.payment_status)}</span></div>
         <div class="small text-muted">Source: ${esc(sh.source || 'seller_managed')}</div>
       </div>
+      ${mapDirections(o.destination)}
       ${o.pending_cash_id && o.order_status === "delivered" ? `<button class="btn btn-sm btn-success mt-2" onclick="recordSellerCash(${o.pending_cash_id})">Confirm cash received</button>` : ""}
       <div class="small my-2">${o.items.map(i => `${esc(i.product_name)} &times;${i.quantity} (${fmtINR(i.line_total)})`).join(' | ')}</div>
       <div class="row g-2 align-items-center pt-2 border-top">

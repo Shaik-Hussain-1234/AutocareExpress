@@ -12,6 +12,7 @@ _yolo_damage_model = None
 
 def get_damage_model_info() -> dict:
     info = {
+        "cloud_available": bool(os.getenv("OPENAI_API_KEY")),
         "custom_damage_weights_available": os.path.exists(CUSTOM_WEIGHTS),
         "weights_path": "ml/models/car_damage_yolov8.pt",
         "model_name": "YOLOv8 + OpenCV" if os.path.exists(CUSTOM_WEIGHTS) else "OpenCV Pre-Screen (No Custom Weights)",
@@ -66,7 +67,8 @@ def analyze_vehicle_damage_image(image_abs_path: str, annotated_abs_path: str, a
                 cost_min_sum += 1500
                 cost_max_sum += 4500
         cv2.imwrite(annotated_abs_path, annotated)
-        sev = "moderate" if detections else "Uncertain"
+        from services.visual_parts import classify
+        sev = classify(detections)
         return {
             "model_version": "yolov8-car-damage-v1",
             "is_confident": bool(detections),

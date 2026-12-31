@@ -22,7 +22,7 @@
     <div class="col-lg-7">
       <div class="ac-card h-100">
         <div class="d-flex justify-content-between align-items-center mb-3">
-          <h5 class="fw-bold mb-0"><i class="fas fa-camera-retro text-primary me-2"></i>AI Exterior Damage Detection (YOLO + OpenCV)</h5>
+          <h5 class="fw-bold mb-0"><i class="fas fa-camera-retro text-primary me-2"></i>Exterior damage assessment</h5>
           <span class="badge bg-info text-dark" id="cvModelBadge">Loading model info...</span>
         </div>
 
@@ -55,7 +55,11 @@
               <label class="form-label small fw-semibold">Post-Accident Safety Check (Select any that apply)</label>
               <div class="d-flex flex-wrap gap-3 small p-2 border rounded">
                 <label class="form-check-label"><input type="checkbox" class="form-check-input safety-chk me-1" value="not_starting">Vehicle not starting</label>
-                <label class="form-check-label"><input type="checkbox" class="form-check-input safety-chk me-1" value="fluid_leak">Visible fluid leak</label>
+                <label><input type="checkbox" class="form-check-input safety-chk me-1" value="fluid_leak">Unidentified fluid leak</label>
+                <label><input type="checkbox" class="form-check-input safety-chk me-1" value="coolant_leak">Suspected coolant leak</label>
+                <label><input type="checkbox" class="form-check-input safety-chk me-1" value="engine_oil_leak">Suspected engine oil leak</label>
+                <label><input type="checkbox" class="form-check-input safety-chk me-1" value="brakes_abnormal">Brake problem</label>
+                <label><input type="checkbox" class="form-check-input safety-chk me-1" value="steering_abnormal">Steering problem</label>
                 <label class="form-check-label"><input type="checkbox" class="form-check-input safety-chk me-1" value="smoke_fire">Smoke / Fire</label>
                 <label class="form-check-label"><input type="checkbox" class="form-check-input safety-chk me-1" value="airbags">Airbags deployed</label>
                 <label class="form-check-label"><input type="checkbox" class="form-check-input safety-chk me-1" value="wheel_displaced">Wheel displaced / Tyre damaged</label>
@@ -67,6 +71,7 @@
 
           <div class="d-flex flex-wrap gap-2 mb-3">
             <button type="button" class="btn btn-sm btn-outline-primary rounded-pill" onclick="toggleCamera()"><i class="fas fa-video me-1"></i> Capture via Camera</button>
+            <label id="cloudLabel" hidden class="small"><input type="checkbox" id="useCloud"> Send these photos to OpenAI for part recognition. Remove faces and number plates first.</label>
             <button type="submit" class="btn btn-sm btn-primary rounded-pill px-4" id="dmgSubmitBtn"><i class="fas fa-search me-1"></i> Run AI Analysis</button>
           </div>
 
@@ -80,7 +85,7 @@
           <div id="dmgPreviewGrid" class="d-flex flex-wrap gap-2 mb-3"></div>
         </form>
 
-        <div id="dmgResultsBox"></div>
+        <div id="dmgResultsBox" aria-live="polite"></div><div id="repairOptions"></div>
 
         <hr class="my-4">
         <h6 class="fw-bold mb-2"><i class="fas fa-history text-muted me-1"></i> My Recent Damage Reports</h6>
@@ -135,6 +140,18 @@ if (navigator.geolocation) {
   navigator.geolocation.getCurrentPosition(p => { userCoords = { lat: p.coords.latitude, lng: p.coords.longitude }; }, () => {});
 }
 
+let repairToken=0;
+async function renderRepairs(partners,area){
+  const token=++repairToken, box=document.getElementById('repairOptions');
+  const map='<a target="_blank" rel="noopener" href="'+esc(googleSearchLink(area,'repair'))+'">Find nearby mechanics on Maps</a>';
+  box.innerHTML='<h5>Nearby workshops</h5>'+partners.map(g=>
+    '<p>'+esc(g.name)+' · '+Number(g.distance_km).toFixed(1)+' km <a class="btn btn-sm btn-primary" href="/booking?garage_id='+Number(g.id)+'&vehicle_id='+encodeURIComponent(val('dmgVehicleId'))+'">View slots</a></p>').join('')+map;
+  if(area?.lat==null||area?.lng==null)return;
+  const res=await fetchJSON('/api/nearby-businesses?'+new URLSearchParams({kind:'repair',radius:10,lat:area.lat,lng:area.lng}));
+  if(token!==repairToken)return;
+  const rows=(res.data||[]).sort((a,b)=>a.distance_km-b.distance_km);
+  box.insertAdjacentHTML('beforeend','<p class="mt-2">'+esc(res.source||res.message||'')+'</p>'+rows.slice(0,3).map(g=>externalBusinessCard(g)).join(''));
+}
 async function initDiagnostics() {
   const [vRes, cvRes, mlRes, repRes] = await Promise.all([
     fetchJSON('/api/vehicles'),
@@ -148,6 +165,10 @@ async function initDiagnostics() {
   document.getElementById('mlVehicleId').innerHTML = opts || '<option value="">No vehicles registered</option>';
 
   if (cvRes.success && cvRes.data) {
+    if(!cvRes.data.custom_damage_weights_available){
+      document.getElementById('dmgComponent').options[0].textContent=cvRes.data.cloud_available?'Enable cloud recognition below or select damage':'Select reported damage · recognition unavailable';
+    }
+    document.getElementById('cloudLabel').hidden=!cvRes.data.cloud_available;
     document.getElementById('cvModelBadge').textContent = cvRes.data.model_name || 'YOLO + OpenCV';
   }
   if (mlRes.success && mlRes.data) {
@@ -224,6 +245,7 @@ async function analyzeDamage(e) {
   capturedBlobs.slice(0, 6).forEach((b, i) => fd.append('images', b, `capture_${i}.jpg`));
   if (val('dmgVehicleId')) fd.append('vehicle_id', val('dmgVehicleId'));
   if (val('dmgComponent')) fd.append('damaged_component', val('dmgComponent'));
+  if(document.getElementById('useCloud').checked)fd.append('cloud','yes');
   const sFlags = Array.from(document.querySelectorAll('.safety-chk:checked')).map(c => c.value);
   if (sFlags.length) fd.append('safety_flags', sFlags.join(','));
   const loc = getSavedLocation();
@@ -245,7 +267,7 @@ async function analyzeDamage(e) {
     const hasCost = Number(r.estimated_cost_max || 0) > 0;
     const costText = hasCost ? `${fmtINR(r.estimated_cost_min)} – ${fmtINR(r.estimated_cost_max)}` : (r.cost_note || 'Inspection required for an accurate repair estimate.');
     const sBadge = r.safety_level === 'RED' ? 'bg-danger' : r.safety_level === 'AMBER' ? 'bg-warning text-dark' : 'bg-success';
-    const workshops = r.nearby_workshops || [];
+
     return `<div class="p-3 border rounded mb-3">
       <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
         <strong>Visible Severity: <span class="badge bg-dark">${esc(r.overall_severity || 'Unable to assess')}</span></strong>
@@ -255,13 +277,10 @@ async function analyzeDamage(e) {
         <span class="badge ${sBadge} me-2">${esc(r.safety_level || 'AMBER')}</span>
         <strong>${esc(r.safety_message || 'Arrange a professional inspection before driving.')}</strong>
       </div>
-      <div class="row g-2 mb-2">
-        <div class="col-6"><small class="text-muted d-block">Original</small><img src="${esc(r.original_image_path)}" class="img-fluid rounded border"></div>
-        <div class="col-6"><small class="text-muted d-block">AI Analysed</small><img src="${esc(r.annotated_image_path)}" class="img-fluid rounded border"></div>
-      </div>
-      ${dets.length ? `<ul class="small mb-2">${dets.map(d => `<li><strong>${esc(d.label || d.class)}</strong> (${Math.round((d.confidence || 0) * 100)}% confidence) – ${esc(d.suggested_repair || 'Inspection recommended')}</li>`).join('')}</ul>`
-      : `<div class="small text-muted mb-2">No automated bounding boxes generated; professional physical inspection is recommended.</div>`}
-      ${workshops.length ? `<div class="small mb-2"><strong>Nearby Repair Centres:</strong> ${workshops.slice(0, 3).map(w => `${esc(w.name)}${w.distance_km ? ` (${w.distance_km} km)` : ''}`).join(' • ')}</div>` : ''}
+      <h6>Visible damage · Photo ${r.id}</h6>
+      ${dets.length?'<ol>'+dets.map(d=>'<li>'+esc(d.label||d.class)+'</li>').join('')+'</ol>':'<p>No parts identified reliably.</p>'}
+      ${r.reported?.length?'<strong>Reported by you</strong><ul>'+r.reported.map(v=>'<li>'+esc(v)+'</li>').join('')+'</ul>':''}
+      <p class="small text-muted">${esc(r.analysis_note)} Oil and coolant leaks require physical inspection.</p>
       <div class="d-flex flex-wrap gap-2 mt-2">
         ${r.safety_level === 'RED' ? `<a href="/roadside?vehicle_id=${val('dmgVehicleId') || ''}" class="btn btn-sm btn-danger">Request Towing</a>` : `<a href="/roadside?vehicle_id=${val('dmgVehicleId') || ''}" class="btn btn-sm btn-outline-danger">Request Towing</a>`}
         <a href="/booking?vehicle_id=${val('dmgVehicleId') || ''}" class="btn btn-sm btn-primary">Book Inspection / Repair</a>
@@ -269,6 +288,9 @@ async function analyzeDamage(e) {
       </div>
     </div>`;
   }).join('');
+  const area=loc?.lat!=null?loc:userCoords;
+  if(loc?.lat==null && area.lat!=null)setServiceLocation({...area,label:'Current GPS location',source:'gps'});
+  renderRepairs(reports[0].nearby_workshops||[],area);
   capturedBlobs = [];
   const repRes = await fetchJSON('/api/damage/reports/my');
   renderDamageHistory(repRes.data || []);

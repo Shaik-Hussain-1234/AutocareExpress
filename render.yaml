@@ -21,7 +21,7 @@ services:
       - key: PAYMENT_GATEWAY
         value: auto
       - key: ALLOW_OFFLINE_PAYMENTS
-        value: "false"
+        value: "true"
       - key: LOCAL_DEMO_MODE
         value: "false"
       - key: DATABASE_URL

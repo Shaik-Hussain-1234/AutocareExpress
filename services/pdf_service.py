@@ -140,6 +140,9 @@ def build_damage_assessment_pdf(report, vehicle_label: str = "Vehicle") -> io.By
         Spacer(1, 8),
         Paragraph(f"<b>Assessment Notes & Limitations:</b> {report.disclaimer or ''}", st_sub),
     ]
+    from xml.sax.saxutils import escape
+    for i,row in enumerate(report.to_dict()["detections"],1):
+        story.append(Paragraph(str(i)+". "+escape(str(row.get("label",""))),st_sub))
     doc.build(story)
     buf.seek(0)
     return buf

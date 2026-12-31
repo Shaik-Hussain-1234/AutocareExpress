@@ -104,7 +104,7 @@ def create_payment_intent(user_id, entity_type, entity_id, method="razorpay", id
     state=getattr(obj,"status",getattr(obj,"order_status",""))
     if state in ("Cancelled","Rejected","Cancelled or unavailable","cancelled","refunded"):raise ValueError("Cancelled references cannot be paid.")
     if entity_type=="booking" and state in ("Booking submitted","Awaiting customer approval"):raise ValueError("Wait for workshop confirmation and approve any quotation before payment.")
-    if method not in ("razorpay","cashfree","online","upi","card","netbanking","cod","cash","pay_at_garage","pay_at_store","demo"):raise ValueError("Unsupported payment method.")
+    if method not in ("direct","razorpay","cashfree","online","upi","card","netbanking","cod","cash","pay_at_garage","pay_at_store","demo"):raise ValueError("Unsupported payment method.")
     ctx=get_checkout_context(user_id,entity_type,entity_id)
     amount=Decimal(str(ctx["total_amount"])).quantize(Decimal("0.01"))
     if redeem_points:
@@ -115,19 +115,27 @@ def create_payment_intent(user_id, entity_type, entity_id, method="razorpay", id
             amount-=rewards_service.reserve(obj,redeem_points,amount)
     if not amount.is_finite() or amount<=0:raise ValueError("Payable amount must be greater than zero.")
     if partial_amount is not None and partial_amount!=amount:raise ValueError("Partial payment is not supported. Pay the full outstanding amount.")
+    direct=method=="direct"
+    if direct:
+        from services.merchant_upi import profile_for
+        profile=profile_for(entity_type,obj)
+        if not profile:raise ValueError("Direct UPI is unavailable for this purchase.")
+        db.session.refresh(profile,with_for_update=True)
     offline=method in ("cod","cash","pay_at_garage","pay_at_store")
     if offline and not ctx["offline_allowed"]:raise ValueError("Online payment only. Cash on delivery is disabled.")
     if offline and entity_type=="order" and len({i.seller_id for i in obj.items})!=1:raise ValueError("Cash on delivery is available for single-seller orders only.")
     selected=method if method in ("razorpay","cashfree") else ctx["preferred_gateway"]
     configured=ctx["cashfree_configured"] if selected=="cashfree" else ctx["razorpay_configured"]
-    demo=method=="demo" or (current_app.config.get("TESTING") and not configured and not offline and method!="cashfree")
+    demo=method=="demo" or (current_app.config.get("TESTING") and not configured and not offline and not direct and method!="cashfree")
     if demo and not ctx["demo_available"]:raise ValueError("Simulated payment is disabled.")
-    if not offline and not demo and not configured:raise ValueError("Online checkout is not configured. Set Cashfree or Razorpay credentials.")
-    gateway="offline" if offline else "demo" if demo else selected+"_"+ctx["payment_mode"]
+    if not direct and not offline and not demo and not configured:raise ValueError("Online checkout is not configured. Set Cashfree or Razorpay credentials.")
+    gateway="direct" if direct else "offline" if offline else "demo" if demo else selected+"_"+ctx["payment_mode"]
     extra={"key_id":ctx["razorpay_key_id"],"razorpay_configured":ctx["razorpay_configured"],"cashfree_configured":ctx["cashfree_configured"],"demo":demo}
     existing=Payment.query.filter_by(entity_type=entity_type,entity_id=entity_id,user_id=user_id).filter(Payment.status.in_(("created","pending_offline"))).first()
     if existing:
         if existing.gateway!=gateway:
+            if existing.gateway=="direct" or (direct and existing.gateway=="offline"):
+                raise ValueError("Resolve the pending payment before starting another.")
             if existing.gateway.startswith(("razorpay","cashfree")):raise ValueError("An online payment is already pending. Retry the original checkout.")
             existing.status="cancelled"
         elif existing.amount==amount:
@@ -140,6 +148,8 @@ def create_payment_intent(user_id, entity_type, entity_id, method="razorpay", id
         else:raise ValueError("Amount has changed; contact the workshop before paying.")
     merchant_uid=obj.items[0].seller_id if entity_type=="order" and obj.items else obj.garage.owner_user_id if entity_type!="order" and obj.garage else None
     ref=generate_code("PAY");gateway_order=None
+    if direct:
+        gateway_order=profile.vpa
     if gateway.startswith("razorpay"):
         import razorpay
         try:

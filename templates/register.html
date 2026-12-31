@@ -21,17 +21,14 @@
       <div id="alertBox"></div>
 
       <!-- 3 Role Cards -->
-      <div class="row g-2 mb-4" role="radiogroup" aria-label="Account Type">
+      <div class="row g-2 mb-4" role="group" aria-label="Account Type">
         <div class="col-4"><button type="button" class="btn w-100 btn-primary role-btn" onclick="selectRole('customer', this)">Vehicle Owner</button></div>
         <div class="col-4"><button type="button" class="btn w-100 btn-outline-primary role-btn" onclick="selectRole('mechanic', this)">Mechanic / Garage</button></div>
         <div class="col-4"><button type="button" class="btn w-100 btn-outline-primary role-btn" onclick="selectRole('seller', this)">Parts Seller</button></div>
       </div>
 
-      <!-- Progress Indicator for Multi-Step -->
-      <div id="stepIndicator" class="mb-3 small fw-semibold text-primary" style="display:none">
-        Step <span id="stepNum">1</span> of 2: <span id="stepLabel">Account Credentials</span>
-      </div>
-
+      
+      <strong id="roleNotice" class="d-block mb-2" aria-live="polite"></strong>
       <form onsubmit="submitRegister(event)">
         <input type="hidden" id="regRole" value="customer">
 
@@ -72,13 +69,14 @@
               </div>
             </div>
           </div>
-          <div id="step1NextWrap" class="mt-4" style="display:none">
-            <button type="button" class="btn btn-primary w-100" onclick="goStep(2)">Continue to Business Details <i class="fas fa-arrow-right ms-1"></i></button>
-          </div>
         </div>
-
-        <!-- Step 2: Mechanic or Seller Business Details -->
         <div id="regStep2" style="display:none">
+          <p class="small mt-3">Business location · Use GPS at your shop or enter its coordinates to appear in nearby searches.</p>
+          <div class="d-flex gap-2 mb-2">
+            <input class="form-control" type="number" step="any" min="-90" max="90" id="bizLat" aria-label="Latitude" placeholder="Latitude">
+            <input class="form-control" type="number" step="any" min="-180" max="180" id="bizLng" aria-label="Longitude" placeholder="Longitude">
+            <button type="button" class="btn btn-outline-primary" id="bizGPS">GPS</button>
+          </div>
           <div id="mechanicFields" class="p-3 rounded border mb-3" style="display:none">
             <h6 class="fw-bold text-primary mb-2">Workshop &amp; Service Details</h6>
             <div class="row g-2">
@@ -107,12 +105,7 @@
             </div>
           </div>
 
-          <div class="d-flex gap-2">
-            <button type="button" class="btn btn-outline-secondary w-50" onclick="goStep(1)"><i class="fas fa-arrow-left me-1"></i> Back</button>
-            <button type="submit" id="regBtn2" class="btn btn-primary w-50">Create Account</button>
-          </div>
         </div>
-
         <button type="submit" id="regBtn" class="btn btn-primary w-100 mt-4">Create Customer Account</button>
       </form>
       <p class="text-center small text-muted mt-3 mb-0">Already registered? <a href="/login" class="fw-semibold text-decoration-none">Sign in</a></p>
@@ -143,24 +136,32 @@ function checkPwRules(pw) {
 function selectRole(role, btn) {
   document.getElementById('regRole').value = role;
   document.querySelectorAll('.role-btn').forEach(b => {
+    b.setAttribute('aria-pressed',String(b===btn));
     b.classList.remove('btn-primary'); b.classList.add('btn-outline-primary');
   });
   btn.classList.remove('btn-outline-primary'); btn.classList.add('btn-primary');
-  goStep(1);
-  const isBiz = role !== 'customer';
-  document.getElementById('stepIndicator').style.display = isBiz ? 'block' : 'none';
-  document.getElementById('step1NextWrap').style.display = isBiz ? 'block' : 'none';
-  document.getElementById('regBtn').style.display = isBiz ? 'none' : 'block';
-  document.getElementById('mechanicFields').style.display = role === 'mechanic' ? 'block' : 'none';
-  document.getElementById('sellerFields').style.display = role === 'seller' ? 'block' : 'none';
+  document.getElementById('regStep2').style.display = role==='customer'?'none':'block';
+  for(const kind of ['mechanic','seller']){
+    const group=document.getElementById(kind+'Fields');
+    group.style.display=kind===role?'block':'none';
+    group.querySelectorAll('input, textarea').forEach(field=>{
+      field.disabled=kind!==role;
+      field.required=kind===role && field.placeholder.endsWith('*');
+    });
+  }
+  document.querySelectorAll('#regStep2 input[type=number]').forEach(f=>f.disabled=role==='customer');
+  document.getElementById('regBtn').textContent='Create '+btn.textContent.trim()+' Account';
+  document.getElementById('roleNotice').textContent=role==='customer'?'Vehicle owner':role==='seller'?'Parts seller · Enter your shop details below':'Mechanic · Enter your workshop details below';
 }
-
-function goStep(step) {
-  document.getElementById('regStep1').style.display = step === 1 ? 'block' : 'none';
-  document.getElementById('regStep2').style.display = step === 2 ? 'block' : 'none';
-  document.getElementById('stepNum').textContent = step;
-  document.getElementById('stepLabel').textContent = step === 1 ? 'Account Credentials' : 'Business & Location Details';
-}
+document.getElementById('bizGPS').onclick=()=>{
+  const fail=()=>showAlert('GPS unavailable. Enter your shop coordinates manually.', 'error');
+  if(!navigator.geolocation)return fail();
+  navigator.geolocation.getCurrentPosition(({coords})=>{
+    document.getElementById('bizLat').value=coords.latitude;
+    document.getElementById('bizLng').value=coords.longitude;
+  },fail,{timeout:10000});
+};
+selectRole('customer',document.querySelector('.role-btn'));
 
 async function submitRegister(e) {
   e.preventDefault();
@@ -182,6 +183,11 @@ async function submitRegister(e) {
     gst_number: val('seller_gst'), product_categories: val('seller_cats'),
     store_description: val('seller_desc'),
   };
+  if(role!=='customer'){
+    if(Boolean(val('bizLat'))!==Boolean(val('bizLng')))return showAlert('Enter both coordinates.', 'error');
+    if(val('bizLat'))Object.assign(payload,{lat:val('bizLat'),lng:val('bizLng')});
+    if(role==='mechanic') payload.gst_number='';
+  }
   const res = await api('/api/register', payload);
   if (res.success) {
     showAlert(res.message, 'success');

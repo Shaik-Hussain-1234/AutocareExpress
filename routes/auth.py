@@ -51,6 +51,16 @@ def api_register():
     if User.query.filter_by(email=email).first():
         return jsonify({"success": False, "message": "An account with this email already exists"}), 409
 
+    if role != "customer":
+        from services.location_discovery import valid_coords
+        if data.get("lat") is not None or data.get("lng") is not None:
+            if not valid_coords(data.get("lat"),data.get("lng")):
+                return jsonify(success=False,message="Invalid business coordinates"),400
+        prefix = "garage" if role == "mechanic" else "store"
+        for suffix in ("name","address"):
+            key = prefix + "_" + suffix
+            if key in data and not str(data[key] or "").strip():
+                return jsonify(success=False,message="Enter your business name and address"),400
     u = User(
         name=name,
         email=email,
@@ -92,8 +102,8 @@ def api_register():
             pincode=sanitize(data.get("pincode", "")),
             phone=phone,
             email=email,
-            lat=float(data["lat"]) if data.get("lat") else None,
-            lng=float(data["lng"]) if data.get("lng") else None,
+            lat=float(data["lat"]) if data.get("lat") is not None else None,
+            lng=float(data["lng"]) if data.get("lng") is not None else None,
             opening_time=sanitize(data.get("opening_time", "09:00 AM")),
             closing_time=sanitize(data.get("closing_time", "08:00 PM")),
             specializations_json=json.dumps(specs),
@@ -113,8 +123,8 @@ def api_register():
             city=sanitize(data.get("city", "")),
             state=sanitize(data.get("state", "")),
             pincode=sanitize(data.get("pincode", "")),
-            lat=float(data["lat"]) if data.get("lat") else None,
-            lng=float(data["lng"]) if data.get("lng") else None,
+            lat=float(data["lat"]) if data.get("lat") is not None else None,
+            lng=float(data["lng"]) if data.get("lng") is not None else None,
             business_phone=phone,
             business_email=email,
             gst_number=sanitize(data.get("gst_number", "")),

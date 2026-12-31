@@ -8,7 +8,7 @@ BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 
 
 class BaseConfig:
-    BUILD_ID = "autocare-20261226-r3"
+    BUILD_ID = "autocare-20261229-r5"
     SECRET_KEY = os.getenv("SECRET_KEY") or os.urandom(32).hex()
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True}
@@ -19,14 +19,14 @@ class BaseConfig:
     MAX_CONTENT_LENGTH = 16 * 1024 * 1024
 
     UPLOAD_FOLDER = os.path.join(BASE_DIR, "static", "uploads")
-    PRIVATE_STORAGE_DIR = os.path.join(BASE_DIR, "private_storage")
+    PRIVATE_STORAGE_DIR = os.getenv("PRIVATE_STORAGE_DIR") or os.path.join(BASE_DIR, "private_storage")
 
     LOCAL_DEMO_MODE = False
     PAYMENT_MODE = os.getenv("PAYMENT_MODE", "test").lower()
     CASHFREE_APP_ID = os.getenv("CASHFREE_APP_ID", "")
     CASHFREE_SECRET_KEY = os.getenv("CASHFREE_SECRET_KEY", "")
     PAYMENT_GATEWAY = os.getenv("PAYMENT_GATEWAY", "auto").lower()
-    ALLOW_OFFLINE_PAYMENTS = os.getenv("ALLOW_OFFLINE_PAYMENTS", "false").lower()=="true"
+    ALLOW_OFFLINE_PAYMENTS = os.getenv("ALLOW_OFFLINE_PAYMENTS", "true").lower()=="true"
     RAZORPAY_KEY_ID = os.getenv("RAZORPAY_KEY_ID", "")
     RAZORPAY_KEY_SECRET = os.getenv("RAZORPAY_KEY_SECRET", "")
     RAZORPAY_WEBHOOK_SECRET = os.getenv("RAZORPAY_WEBHOOK_SECRET", "")

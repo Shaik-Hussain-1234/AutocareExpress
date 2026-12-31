@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% block title %}Payments & location · AutoCare Express{% endblock %}
+{% block content %}
+<main class="container py-4" style="max-width:1060px">
+  <a href="/dashboard">← Business dashboard</a>
+  <h1 class="fw-bold my-3">Payments &amp; location</h1>
+  <div id="businessNotice" role="status" class="alert alert-info">Loading your settings…</div>
+  <div class="row g-4">
+    <section class="col-lg-6">
+      <form class="ac-card h-100" id="accountForm">
+        <h4>Receive UPI payments</h4>
+        <p class="small">Use the merchant UPI ID linked to your bank account. Verify the account in your banking app. AutoCare only checks the format.</p>
+        <label class="form-label w-100">Payee name as shown by your bank<input class="form-control" id="payeeName" maxlength="70" required></label>
+        <label class="form-label w-100">Business UPI ID<input class="form-control" id="vpa" maxlength="80" placeholder="yourshop@bank" required></label>
+        <label class="form-label w-100">AutoCare password<input class="form-control" id="accountPw" type="password" autocomplete="current-password" required></label>
+        <p class="small text-muted">Never enter a UPI PIN, OTP or bank password here.</p>
+        <button class="btn btn-primary">Save account</button>
+        <button type="button" class="btn btn-outline-danger" id="removeVpa">Remove</button>
+        <div id="counter" class="text-center mt-3" hidden>
+          <img width="220" class="img-fluid" id="counterQr" alt="Counter UPI payment code">
+          <p>For walk-in payments only. For bookings and orders, use the QR shown at checkout.</p>
+          <a id="downloadCode" class="btn btn-outline-primary" download="AutoCare-UPI.png">Download counter QR</a>
+        </div>
+      </form>
+    </section>
+    <section class="col-lg-6">
+      <form class="ac-card h-100" id="locationForm">
+        <h4>Public shop location</h4>
+        <p class="small">Save the point customers should navigate to. Use GPS only at your business.</p>
+        <label class="form-label w-100">Find an address<input class="form-control" id="searchAddress" placeholder="Street, city, pincode"></label>
+        <div class="mb-3">
+          <button type="button" id="lookup" class="btn btn-outline-primary">Find address</button>
+          <button type="button" id="gps" class="btn btn-outline-primary">Use GPS</button>
+        </div>
+        <div class="row">
+          <label class="col-6">Latitude<input class="form-control" type="number" id="shopLat" step="any" min="-90" max="90" required></label>
+          <label class="col-6">Longitude<input class="form-control" type="number" id="shopLng" step="any" min="-180" max="180" required></label>
+        </div>
+        <a id="previewPoint" target="_blank" rel="noopener" class="d-block my-3">Check pin on Google Maps ↗</a>
+        <label class="form-label w-100">AutoCare password<input class="form-control" id="locationPw" type="password" autocomplete="current-password" required></label>
+        <button class="btn btn-primary">Save public location</button>
+      </form>
+    </section>
+    <section class="col-12"><div class="ac-card">
+      <h4>UPI receipts to check</h4>
+      <p>Match the exact amount, transaction reference and customer against your bank statement. A screenshot alone is insufficient.</p>
+      <div id="incoming"></div>
+    </div></section>
+  </div>
+</main>
+{% endblock %}
+{% block scripts %}
+<script>
+const field=id=>document.getElementById(id);
+function notice(msg){field('businessNotice').textContent=msg;toast(msg);}
+function preview(){
+  const point=val('shopLat') && val('shopLng')?val('shopLat')+','+val('shopLng'):val('searchAddress');
+  field('previewPoint').href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(point);
+}
+function pin(lat,lng){
+  field('shopLat').value=lat??'';field('shopLng').value=lng??'';preview();
+}
+for(const key of ['shopLat','shopLng','searchAddress'])field(key).oninput=preview;
+field('lookup').onclick=async()=>{
+  const r=await api('/api/geocode/address',{address:val('searchAddress')});
+  if(!r.success)return notice(r.message);
+  pin(r.data.lat,r.data.lng);notice('Check the suggested pin in Google Maps before saving.');
+};
+field('gps').onclick=()=>{
+  const fail=()=>notice('Location unavailable. Search by address or enter coordinates.');
+  if(!navigator.geolocation)return fail();
+  navigator.geolocation.getCurrentPosition(p=>pin(p.coords.latitude,p.coords.longitude),fail,{timeout:10000});
+};
+async function saveBusiness(action){
+  const pw=field(action==='location'?'locationPw':'accountPw');
+  const r=await api('/api/business/settings',{action,password:pw.value,vpa:val('vpa'),payee:val('payeeName'),lat:val('shopLat'),lng:val('shopLng')});
+  pw.value='';
+  if(r.success)location.reload();else notice(r.message);
+}
+field('accountForm').onsubmit=e=>{e.preventDefault();saveBusiness('save');};
+field('locationForm').onsubmit=e=>{e.preventDefault();saveBusiness('location');};
+field('removeVpa').onclick=()=>{if(confirm('Remove direct UPI from future payments?'))saveBusiness('remove');};
+async function settings(){
+  const r=await fetchJSON('/api/business/settings');
+  if(!r.success)return notice(r.message);
+  const d=r.data;
+  field('businessNotice').textContent=d.live?'Live payments · Confirm your bank details before sharing a QR.':'Test mode · You can save your UPI ID. Payment QR codes are disabled until live mode.';
+  field('searchAddress').value=d.address;
+  pin(d.lat,d.lng);
+  field('payeeName').value=d.payee;field('vpa').value=d.vpa;
+  field('removeVpa').hidden=!d.vpa;
+  if(d.image){
+    field('counter').hidden=false;
+    field('counterQr').src=field('downloadCode').href=d.image;
+  }
+  field('incoming').textContent=d.pending.length?'':'No pending direct transfers.';
+  for(const row of d.pending){
+    const form=document.createElement('form');
+    form.className='border-top py-3';
+    form.innerHTML='<strong>'+esc(row.code)+' · '+fmtINR(row.amount)+'</strong> · '+esc(row.ref)+
+      '<div class="row g-2 my-2"><div class="col-md-6"><input class="form-control" aria-label="Bank transaction reference" placeholder="Bank UTR or transaction reference" name="utr" required></div><div class="col-md-6"><input type="password" class="form-control" aria-label="AutoCare password" name="pw" placeholder="AutoCare password" required autocomplete="current-password"></div></div>'+
+      '<button class="btn btn-success" value="received">Confirm bank credit</button> <button class="btn btn-outline-secondary" formnovalidate value="unpaid">Close unpaid request</button>';
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      const action=e.submitter.value;
+      if(!confirm(action==='received'?'Have you verified this exact credit in your bank account?':'Have you checked with the customer and verified that no transfer was made?'))return;
+      const result=await api('/api/business/upi/'+row.id,{action,utr:form.elements.utr.value,password:form.elements.pw.value});
+      form.elements.pw.value='';
+      if(result.success)location.reload();else notice(result.message);
+    };
+    field('incoming').append(form);
+  }
+}
+settings();
+</script>
+{% endblock %}

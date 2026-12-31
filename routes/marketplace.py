@@ -53,8 +53,6 @@ def api_list_shops():
     out = []
     for sp in sellers:
         prods = Product.query.filter_by(seller_id=sp.user_id, is_active=True).all()
-        if not prods and not sp.is_demo:
-            continue
         if delivery and not sp.delivery_available:
             continue
         if pickup and not sp.pickup_available:

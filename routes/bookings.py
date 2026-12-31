@@ -20,6 +20,13 @@ from services.notification_service import notify_user
 from services.storage_service import save_private_image
 
 bookings_bp = Blueprint("bookings", __name__)
+from zoneinfo import ZoneInfo
+
+IST = ZoneInfo("Asia/Kolkata")
+
+def future_slot(day, slot):
+    return datetime.strptime(day+" "+slot,"%Y-%m-%d %I:%M %p").replace(tzinfo=IST)>datetime.now(IST)
+
 SLOTS = ("09:00 AM","11:00 AM","02:00 PM","04:00 PM")
 CLOSED = ("Cancelled","Rejected","Service completed")
 
@@ -84,7 +91,7 @@ def api_services():
 def api_garage_slots(gid):
     dt = sanitize(request.args.get("date", ""))
     try:
-        if datetime.strptime(dt,"%Y-%m-%d").date()<datetime.now(timezone.utc).date(): raise ValueError()
+        if datetime.strptime(dt,"%Y-%m-%d").date()<datetime.now(IST).date(): raise ValueError()
     except ValueError:
         return jsonify(success=False,message="Choose a valid future date"),400
     if not db.session.get(Garage,gid):return jsonify(success=False,message="Garage not found"),404
@@ -94,7 +101,7 @@ def api_garage_slots(gid):
         "time_slot": s.slot_time,
         "remaining": max(0, s.max_capacity - s.booked_count),
         "is_available": s.booked_count < s.max_capacity,
-    } for s in slots]})
+    } for s in slots if future_slot(dt,s.slot_time)]})
 
 
 @bookings_bp.route("/api/bookings", methods=["POST"])
@@ -120,7 +127,7 @@ def api_create_booking():
 
     try:
         appt_dt = datetime.strptime(sched_date[:10], "%Y-%m-%d").date()
-        if appt_dt < datetime.now(timezone.utc).date():
+        if appt_dt < datetime.now(IST).date():
             return jsonify({"success": False, "message": "Appointment date cannot be in the past"}), 400
     except ValueError:
         return jsonify({"success": False, "message": "Invalid date format (YYYY-MM-DD)"}), 400
@@ -148,7 +155,7 @@ def api_create_booking():
 
     service_mode = sanitize(str(data.get("service_mode", "garage_visit"))).lower()
     pickup_address = sanitize(str(data.get("pickup_address", "")))
-    if time_slot not in SLOTS or service_mode not in ("garage_visit","pickup_drop") or odometer < 0:
+    if time_slot not in SLOTS or not future_slot(sched_date[:10],time_slot) or service_mode not in ("garage_visit","pickup_drop") or odometer < 0:
         return jsonify(success=False,message="Invalid appointment slot or service mode"),400
     if service_mode == "pickup_drop" and not pickup_address:
         return jsonify({"success": False, "message": "Pickup address is required for Pickup & Drop"}), 400
@@ -240,7 +247,7 @@ def api_reschedule_booking(bid):
     data=request.get_json(silent=True) or {}
     day=str(data.get("scheduled_date",b.scheduled_date));time=str(data.get("time_slot",b.time_slot))
     try:
-        if datetime.strptime(day,"%Y-%m-%d").date()<datetime.now(timezone.utc).date() or time not in SLOTS: raise ValueError()
+        if datetime.strptime(day,"%Y-%m-%d").date()<datetime.now(IST).date() or time not in SLOTS or not future_slot(day,time): raise ValueError()
     except ValueError: return jsonify(success=False,message="Invalid appointment date or time"),400
     if (day,time)!=(b.scheduled_date,b.time_slot):
         if ServiceBooking.query.filter_by(user_id=b.user_id,garage_id=b.garage_id,scheduled_date=day,time_slot=time,vehicle_number=b.vehicle_number).filter(ServiceBooking.status.notin_(CLOSED)).first():

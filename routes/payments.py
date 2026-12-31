@@ -1,3 +1,12 @@
+from auth_utils import role_required, verify_password
+from extensions import limiter
+from models import MerchantUPI
+from services.location_discovery import valid_coords
+from services.merchant_upi import TARGETS, business, profile_for, qr, recipient
+from sqlalchemy.exc import IntegrityError
+import re
+
+
 from decimal import Decimal, InvalidOperation
 import hashlib, hmac
 from flask import Blueprint, current_app, jsonify, request, send_file, session
@@ -28,6 +37,9 @@ def api_payment_context():
     try:
         ctx = get_checkout_context(session["user_id"], entity_type, entity_id)
         active=Payment.query.filter_by(user_id=session["user_id"],entity_type=entity_type,entity_id=entity_id).filter(Payment.status.in_(("created","pending_offline"))).order_by(Payment.id.desc()).first()
+        target=db.session.get(TARGETS[entity_type],entity_id)
+        ctx["direct_available"]=bool(profile_for(entity_type,target)) and (not active or active.gateway=="direct")
+        if entity_type=="order" and not recipient(entity_type,target):ctx["offline_allowed"]=False
         ctx["active_attempt"]={"id":active.id,"gateway":active.gateway,"amount":float(active.amount),"can_cancel":active.gateway in ("demo","offline")} if active else None
         return jsonify({"success": True, "data": ctx})
     except ValueError as exc:
@@ -51,6 +63,11 @@ def api_create_payment_intent():
     except (ValueError,TypeError) as exc:
         db.session.rollback()
         return jsonify({"success": False, "message": str(exc)}), 400
+    if pay.gateway=="direct":
+        profile=db.session.get(MerchantUPI,pay.merchant_user_id)
+        if not profile or profile.vpa!=pay.gateway_order_id:
+            return jsonify(success=False,message="Contact the business to reconcile this request"),409
+        meta["direct"]=qr(profile,pay)
     return jsonify({
         "success": True,
         "data": {
@@ -90,6 +107,8 @@ def api_verify_payment():
 
     if pay.status not in ("created","pending_offline"):
         return jsonify(success=False,message="Payment attempt is no longer valid"),409
+    if pay.gateway=="direct":
+        return jsonify(success=False,message="Only the merchant can confirm a bank credit"),409
     if pay.gateway=="offline":
         confirm_offline(pay)
         return jsonify(success=True,message="Cash payment arranged. Pay on delivery or at the workshop. No payment has been collected.",data={"payment_ref":pay.payment_ref,"invoice_id":None,"status":"pending_offline"})
@@ -246,3 +265,97 @@ def api_verify_invoice_token(token):
     if not inv:
         return jsonify({"success": False, "valid": False}), 404
     return jsonify({"success": True, "valid": True, "invoice_number": inv.invoice_number, "total_amount": float(inv.total_amount)})
+
+
+@payments_bp.get("/business/payments")
+@role_required("seller","mechanic")
+def business_settings():
+    from flask import render_template
+    return render_template("business_payments.html")
+
+
+@payments_bp.route("/api/business/settings",methods=["GET","POST"])
+@role_required("seller","mechanic")
+@limiter.limit("20 per minute")
+def business_profile():
+    uid,role=session["user_id"],session["role"]
+    shop=business(uid,role)
+    if not shop:
+        return jsonify(success=False,message="Business profile unavailable"),404
+    if request.method=="POST":
+        data=request.get_json() or {}
+        if not verify_password(data.get("password",""),db.session.get(User,uid).password_hash):
+            return jsonify(success=False,message="Enter your current AutoCare password"),403
+        if data.get("action")=="location":
+            if not valid_coords(data.get("lat"),data.get("lng")):
+                return jsonify(success=False,message="Choose a valid location"),400
+            shop.lat,shop.lng=float(data["lat"]),float(data["lng"])
+        elif data.get("action") in ("save","remove"):
+            profile=MerchantUPI.query.filter_by(user_id=uid).with_for_update().first()
+            if Payment.query.filter_by(merchant_user_id=uid,gateway="direct",status="created").first():
+                return jsonify(success=False,message="Resolve pending UPI requests before changing your payment account."),409
+            if data["action"]=="remove":
+                if profile:db.session.delete(profile)
+            else:
+                vpa=str(data.get("vpa","")).strip().lower()
+                name=str(data.get("payee","")).strip()
+                if len(vpa)>80 or not re.fullmatch(r"[a-z0-9][a-z0-9._-]{1,62}@[a-z0-9][a-z0-9.-]{1,30}",vpa) or not re.fullmatch(r"[A-Za-z0-9 .&'()-]{2,70}",name):
+                    return jsonify(success=False,message="Check your UPI ID and payee name"),400
+                profile=profile or MerchantUPI(user_id=uid)
+                profile.vpa,profile.payee=vpa,name
+                db.session.add(profile)
+        else:
+            return jsonify(success=False,message="Unknown setting"),400
+        db.session.commit()
+        return jsonify(success=True,message="Settings saved")
+    profile=db.session.get(MerchantUPI,uid)
+    live=current_app.config["PAYMENT_MODE"]=="live"
+    pending=[]
+    for p in Payment.query.filter_by(merchant_user_id=uid,gateway="direct",status="created").all():
+        ctx=get_checkout_context(p.user_id,p.entity_type,p.entity_id)
+        pending.append(dict(id=p.id,ref=p.payment_ref,kind=p.entity_type,code=ctx["reference_code"],amount=str(p.amount)))
+    return jsonify(success=True,data=dict(lat=shop.lat,lng=shop.lng,live=live,pending=pending,
+        address=", ".join(filter(None,[shop.store_address if role=="seller" else shop.address,shop.city,shop.pincode])),
+        payee=profile.payee if profile else "",vpa=profile.vpa if profile else "",
+        image=qr(profile)["png"] if profile and live else None))
+
+
+@payments_bp.post("/api/business/upi/<int:pid>")
+@role_required("seller","mechanic")
+@limiter.limit("15 per minute")
+def reconcile_upi(pid):
+    uid=session["user_id"]
+    p=Payment.query.filter_by(id=pid,merchant_user_id=uid,gateway="direct").first()
+    if not p:return jsonify(success=False,message="Request not found"),404
+    model=TARGETS[p.entity_type]
+    obj=model.query.filter_by(id=p.entity_id,user_id=p.user_id).with_for_update(of=model).first()
+    p=Payment.query.filter_by(id=pid).populate_existing().with_for_update().first()
+    if not obj or recipient(p.entity_type,obj)!=uid or p.status!="created":
+        return jsonify(success=False,message="Request is no longer pending"),409
+    data=request.get_json() or {}
+    if not verify_password(data.get("password",""),db.session.get(User,uid).password_hash):
+        return jsonify(success=False,message="Check your AutoCare password"),403
+    if data.get("action")=="unpaid":
+        p.status="cancelled"
+        if p.entity_type=="booking":rewards_service.release_unpaid_reservation(obj.id,p.user_id)
+        db.session.commit()
+        return jsonify(success=True,message="Request closed without payment")
+    if data.get("action")!="received":
+        return jsonify(success=False,message="Choose a receipt action"),400
+    ref=str(data.get("utr","")).strip().upper()
+    if not re.fullmatch(r"[A-Z0-9]{10,32}",ref):
+        return jsonify(success=False,message="Enter the transaction reference from your bank statement"),400
+    ctx=get_checkout_context(p.user_id,p.entity_type,p.entity_id)
+    state=getattr(obj,"status",getattr(obj,"order_status",""))
+    if (state in ("Cancelled","Rejected","Cancelled or unavailable","cancelled","refunded")
+        or str(obj.payment_status).lower()=="paid" or Decimal(str(ctx["total_amount"]))!=p.amount):
+        return jsonify(success=False,message="Payment details changed. Reconcile with the customer."),409
+    try:
+        p.idempotency_key="upi:"+ref
+        p.settlement_status="direct_received"
+        p,inv=finalize_payment_and_invoice(p,"upi_"+ref)
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify(success=False,message="Reference already used or payment conflict"),409
+    notify_user(p.user_id,"Merchant confirmed your direct UPI payment.","payment","Payment received",f"/api/invoices/{inv.id}/pdf")
+    return jsonify(success=True,message="Receipt recorded and invoice generated")

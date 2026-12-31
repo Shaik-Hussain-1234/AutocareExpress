@@ -8,6 +8,9 @@ from extensions import db, limiter
 from models import ChatbotLog, DamageDetectionReport, Garage, MaintenanceRecord, Vehicle
 from services.assistant_service import generate_assistant_reply
 from services.compatibility_engine import recommend_parts_for_components
+import os
+from services.visual_parts import inspect_parts, classify
+from services.location_discovery import valid_coords
 from services.damage_cv import analyze_vehicle_damage_image, get_damage_model_info
 from services.geo_service import haversine_km
 from services.maintenance_engine import (
@@ -125,14 +128,15 @@ def api_analyze_damage():
 
     reported_part = sanitize(request.form.get("damaged_component", "")).lower()
     safety_flags = [s.strip().lower() for s in request.form.get("safety_flags", "").split(",") if s.strip()]
-    critical_flags = {"fluid_leak", "smoke_fire", "airbags", "wheel_displaced", "steering_abnormal", "brakes_abnormal", "front_damage", "ev_battery_impact", "not_starting"}
+    critical_flags = {"coolant_leak","engine_oil_leak","fluid_leak", "smoke_fire", "airbags", "wheel_displaced", "steering_abnormal", "brakes_abnormal", "front_damage", "ev_battery_impact", "not_starting"}
     has_critical = bool(set(safety_flags) & critical_flags) or reported_part == "front_collision"
 
     lat = request.form.get("lat", type=float)
     lng = request.form.get("lng", type=float)
     garages = Garage.query.filter_by(is_active=True, is_available=True).all()
-    if lat is not None and lng is not None:
-        garages = sorted(garages, key=lambda g: haversine_km(lat, lng, g.lat or lat, g.lng or lng))
+    garages = [g for g in garages if valid_coords(lat,lng) and valid_coords(g.lat,g.lng)
+               and haversine_km(lat,lng,g.lat,g.lng)<=50 and not g.is_demo]
+    garages.sort(key=lambda g:haversine_km(lat,lng,g.lat,g.lng))
     rec_garage = garages[0] if garages else None
 
     reports_out = []
@@ -152,6 +156,16 @@ def api_analyze_damage():
         except Exception as exc:
             return jsonify({"success": False, "message": f"Damage CV processing error: {exc}"}), 500
 
+        if request.form.get("cloud")=="yes" and os.getenv("OPENAI_API_KEY"):
+            try:
+                rows=inspect_parts(abs_orig)
+                if rows:
+                    res.update(detections=rows,overall_severity=classify(rows),
+                               model_version="cloud-visual-screen",is_confident=False,
+                               estimated_cost_min=0,estimated_cost_max=0,
+                               disclaimer="Visual suggestions only. Confirm each finding with a mechanic.")
+            except Exception:
+                res["disclaimer"]="Cloud analysis unavailable. Showing local results only."
         cmin = res["estimated_cost_min"]
         cmax = res["estimated_cost_max"]
         cost_note = None
@@ -163,13 +177,18 @@ def api_analyze_damage():
         if has_critical or res["overall_severity"] == "severe":
             safety_level = "RED"
             safety_msg = "Potentially unsafe vehicle condition. Do not drive the vehicle until professionally inspected."
-        elif not res["is_confident"] or safety_flags:
+        elif res["overall_severity"]=="minor" and not safety_flags and reported_part in ("","minor_scratch"):
+            safety_level="AMBER"
+            safety_msg="Only surface scratches identified. If a professional confirms roadworthiness, visit the nearest workshop."
+        else:
             safety_level = "AMBER"
             safety_msg = "Vehicle roadworthiness cannot be confirmed. Arrange a professional inspection before driving."
-        else:
-            safety_level = "GREEN"
-            safety_msg = "No critical exterior damage was identified in the supplied images. This is not a confirmation that the vehicle is safe to drive."
-
+        reported = [flag.replace("_"," ") for flag in safety_flags if flag in critical_flags]
+        if reported_part in REPAIR_COST_TABLE:
+            reported.insert(0,reported_part.replace("_"," "))
+        rep_notes=safety_level+" · "+safety_msg+" "+res["disclaimer"]
+        if reported:
+            rep_notes+=" Reported by owner: "+", ".join(reported)
         rep = DamageDetectionReport(
             user_id=session["user_id"], vehicle_id=vehicle_id,
             original_image_path=f"/api/private-image/{rel_orig}", annotated_image_path=res["annotated_image_path"],
@@ -178,7 +197,7 @@ def api_analyze_damage():
             estimated_cost_min=Decimal(str(cmin)),
             estimated_cost_max=Decimal(str(cmax)),
             recommended_garage_id=rec_garage.id if rec_garage else None,
-            disclaimer=res["disclaimer"],
+            disclaimer=rep_notes,
         )
         db.session.add(rep)
         db.session.flush()
@@ -187,9 +206,16 @@ def api_analyze_damage():
         d["nearby_workshops"] = [{**g.to_dict(), "distance_km": haversine_km(lat, lng, g.lat, g.lng) if (lat is not None and lng is not None and g.lat and g.lng) else None} for g in garages[:4]]
         d["safety_level"] = safety_level
         d["safety_message"] = safety_msg
+        d["reported"]=reported
+        d["analysis_note"]=res["disclaimer"]
         d["cost_note"] = cost_note
         reports_out.append(d)
 
+    if any(item["safety_level"]=="RED" for item in reports_out):
+        for item in reports_out:
+            item.update(safety_level="RED",safety_message="Do not drive. A serious hazard was reported or identified in this assessment. Arrange towing and inspection.")
+            record=db.session.get(DamageDetectionReport,item["id"])
+            record.disclaimer=item["safety_message"]+" "+item["analysis_note"]+" Reported: "+", ".join(item["reported"])
     db.session.commit()
     log_audit("damage_analysis_run", "damage_report", reports_out[0]["id"], {"count": len(reports_out)})
     return jsonify({"success": True, "data": reports_out[0] if len(reports_out) == 1 else reports_out, "reports": reports_out})

@@ -91,7 +91,7 @@
           <h5 class="fw-bold mb-3">Step 5 &amp; 6 — Date, Time Slot &amp; Service Mode</h5>
           <div class="row g-3">
             <div class="col-md-4"><label class="form-label small fw-semibold">Preferred Date *</label><input type="date" class="form-control" id="bDate" required onchange="loadSlots()"></div>
-            <div class="col-md-4"><label class="form-label small fw-semibold">Time Slot *</label><select class="form-select" id="bSlot" required><option value="09:00 AM">09:00 AM</option><option value="11:00 AM">11:00 AM</option><option value="02:00 PM">02:00 PM</option><option value="04:00 PM">04:00 PM</option></select></div>
+            <div class="col-md-4"><label class="form-label small fw-semibold">Time Slot *</label><select class="form-select" id="bSlot" required><option value="">Choose a workshop in Step 4</option></select></div>
             <div class="col-md-4"><label class="form-label small fw-semibold">Service Mode</label><select class="form-select" id="bMode" onchange="togglePickupAddr()"><option value="garage_visit">Garage Visit</option><option value="pickup_drop">Pickup &amp; Drop</option></select></div>
             <div class="col-12" id="pickupAddrWrap" style="display:none"><label class="form-label small fw-semibold">Pickup &amp; Drop Address *</label><input class="form-control" id="bPickupAddr" placeholder="House/Flat, Street, Landmark, City"></div>
             <div class="col-md-8"><label class="form-label small fw-semibold">Issue Description / Notes</label><input class="form-control" id="bNotes" placeholder="Describe noises, warning lights, or requests..."></div>
@@ -111,7 +111,7 @@
           <span>Starting Estimate</span>
           <span class="text-primary fs-5" id="bEstTotal">₹0.00</span>
         </div>
-        <button class="btn btn-primary w-100 fw-bold" onclick="document.getElementById('bookingForm').requestSubmit()">Confirm Service Booking</button>
+        <button id="sendBooking" disabled class="btn btn-primary w-100 fw-bold" onclick="document.getElementById('bookingForm').requestSubmit()">Request Service Booking</button>
         <small class="text-muted d-block mt-2">Final repair quotation will be confirmed after mechanic inspection and requires your approval.</small>
       </div>
     </div>
@@ -129,7 +129,7 @@ let bkLayer = bkMap ? L.layerGroup().addTo(bkMap) : null;
 let bkRequest=0, bookableGarages=[];
 
 async function initBooking() {
-  const today = new Date().toISOString().split('T')[0];
+  const today = new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Kolkata'});
   document.getElementById('bDate').min = today;
   document.getElementById('bDate').value = today;
 
@@ -145,7 +145,7 @@ async function initBooking() {
   const qs = new URLSearchParams(location.search);
   if (qs.get('service_id')) selectedServiceIds.add(Number(qs.get('service_id')));
   if (qs.get('vehicle_id')) { document.getElementById('bVehicleId').value = qs.get('vehicle_id'); onVehicleSelect(); }
-  if (qs.get('garage_id')) document.getElementById('bGarageId').value = qs.get('garage_id');
+  if (qs.get('garage_id')) {document.getElementById('bRadius').value='50';document.getElementById('bGarageId').value = qs.get('garage_id');}
 
   renderServices();
   loadNearbyWorkshops();
@@ -221,10 +221,11 @@ function updateEstimate() {
 }
 
 async function loadNearbyWorkshops() {
+  document.getElementById('sendBooking').disabled=true;
   const token=++bkRequest, loc=getSavedLocation(), box=document.getElementById('bkGaragesList');
   const prior=Number(val('bGarageId')); bookableGarages=[];
   document.getElementById('bGarageId').value='';
-  document.getElementById('bSlot').innerHTML='<option value="">Select a nearby partner first</option>';
+  document.getElementById('bSlot').innerHTML='<option value="">Choose a workshop in Step 4</option>';
   document.getElementById('bSelectedGarageLabel').textContent='No workshop selected';
   bkLayer?.clearLayers();
   document.getElementById('bkLocDisplay').textContent=loc?.label ? 'Service location: '+loc.label : 'Select a service location to find nearby workshops.';
@@ -235,9 +236,10 @@ async function loadNearbyWorkshops() {
   box.innerHTML='<p class="small text-muted">Searching registered and external workshops…</p>';
   bkMap?.setView([loc.lat,loc.lng],12);
   const radius=val('bRadius') || '10', params=new URLSearchParams({lat:loc.lat,lng:loc.lng,max_distance:radius,available:'true'});
-  const [regRes,extRes]=await Promise.all([fetchJSON('/api/garages?'+params),fetchJSON('/api/nearby-businesses?'+new URLSearchParams({lat:loc.lat,lng:loc.lng,radius,kind:'repair'}))]);
+  const external=fetchJSON('/api/nearby-businesses?'+new URLSearchParams({lat:loc.lat,lng:loc.lng,radius,kind:'repair'}));
+  const regRes=await fetchJSON('/api/garages?'+params);
   if(token!==bkRequest)return;
-  const reg=regRes.data || [], ext=extRes.data || [];bookableGarages=reg;
+  const reg=regRes.data || [];bookableGarages=reg;
   let html='<h6 class="fw-semibold">Bookable AutoCare partners ('+reg.length+')</h6>';
   html+=reg.map(g=>{
     if(bkMap && g.lat!=null && g.lng!=null)L.marker([g.lat,g.lng]).bindPopup(esc(g.name)).addTo(bkLayer);
@@ -246,11 +248,39 @@ async function loadNearbyWorkshops() {
     ${g.phone && !g.is_demo?`<div class="small">Phone: ${esc(g.phone)}</div>`:''}
     <button type="button" class="btn btn-sm btn-outline-primary mt-2" data-garage-id="${Number(g.id)}">Select workshop</button></div>`;
   }).join('') || '<p class="small text-muted">No registered partner within this radius. External workshops can be contacted directly.</p>';
-  html+='<h6 class="fw-semibold mt-3">Other nearby workshops ('+ext.length+')</h6><p class="small text-muted">'+esc(extRes.success?(extRes.notice || extRes.source || 'External provider'):(extRes.message || 'Map listings unavailable'))+'</p>';
-  html+=ext.map(g=>externalBusinessCard(g)).join('') || '<p class="small text-muted">No external listings returned. Expand the radius or search Maps.</p>';
-  box.innerHTML=html+mapsLink;
+  box.innerHTML=html+'<div id="otherGarages">Searching external workshops…</div>'+mapsLink;
   box.querySelectorAll('[data-garage-id]').forEach(btn=>btn.onclick=()=>selectGarage(Number(btn.dataset.garageId)));
+  const slot=document.getElementById('bSlot');
   if(reg.some(g=>g.id===prior))selectGarage(prior);
+  else if(!reg.length){
+    slot.replaceChildren(new Option('No partners here · expand radius in Step 4',''));
+    if(Number(radius)<50){
+      const expand=document.createElement('button');
+      expand.type='button'; expand.className='btn btn-primary mb-2';expand.textContent='Search partners within 50 km';
+      expand.onclick=()=>{document.getElementById('bRadius').value='50';loadNearbyWorkshops();};
+      box.prepend(expand);
+    }
+  }
+  const extRes=await external;
+  if(token!==bkRequest)return;
+  const ext=extRes.data||[];
+  document.getElementById('otherGarages').innerHTML='<h6 class="mt-3">Direct enquiries · '+ext.length+'</h6><small>'+esc(extRes.source||extRes.message||'')+'</small>'+
+    ext.map((g,i)=>externalBusinessCard(g)+'<button type="button" class="btn btn-outline-primary btn-sm mb-3" data-contact="'+i+'">Select for direct enquiry</button>').join('');
+  box.querySelectorAll('[data-contact]').forEach(btn=>btn.onclick=()=>{
+    document.getElementById('sendBooking').disabled=true;
+    const g=ext[Number(btn.dataset.contact)];
+    document.getElementById('bGarageId').value='';
+    document.querySelectorAll('[data-garage-id]').forEach(b=>b.classList.remove('btn-primary'));
+    document.getElementById('bSelectedGarageLabel').textContent=g.name+' · Contact this workshop directly to confirm availability.';
+    slot.replaceChildren(new Option('Direct enquiry only · no online calendar',''));
+    const phone=String(g.phone||'').replace(/[^+0-9]/g,'');
+    const link=document.createElement('a');
+    link.className='btn btn-primary w-100 mt-2';
+    link.textContent=phone?'Call '+g.name:'Find workshop on Maps';
+    link.href=phone?'tel:'+phone:googleSearchLink(loc,'repair',g.name);
+    document.getElementById('bSelectedGarageLabel').append(link);
+  });
+
 }
 function selectGarage(gid) {
   const g=bookableGarages.find(x=>x.id===gid);if(!g)return;
@@ -266,14 +296,17 @@ function togglePickupAddr() {
 
 async function loadSlots() {
   const gid = val('bGarageId'), dt = val('bDate');
-  if (!gid || !dt) return;
-  const res = await fetchJSON(`/api/garages/${gid}/slots?date=${dt}`);
-  if (gid!==val('bGarageId') || dt!==val('bDate')) return;
-  if (res.success && Array.isArray(res.data) && res.data.length) {
-    document.getElementById('bSlot').innerHTML = res.data.map(sl =>
-      `<option value="${esc(sl.time_slot)}" ${sl.is_available ? '' : 'disabled'}>${esc(sl.time_slot)} ${sl.is_available ? `(${sl.remaining} left)` : '(Full)'}</option>`
-    ).join('');
-  }
+  const select=document.getElementById('bSlot');
+  document.getElementById('sendBooking').disabled=true;
+  if(!gid)return;
+  select.replaceChildren(new Option(dt?'Loading availability…':'Choose a date',''));
+  if(!dt)return;
+  const res=await fetchJSON('/api/garages/'+gid+'/slots?date='+dt);
+  if(gid!==val('bGarageId')||dt!==val('bDate'))return;
+  const slots=(res.data||[]).filter(s=>s.is_available);
+  select.replaceChildren(new Option(!res.success?'Could not load slots · retry':slots.length?'Select time (IST)':'No slots left · choose another date',''));
+  document.getElementById('sendBooking').disabled=!slots.length;
+  for(const s of slots)select.add(new Option(s.time_slot+' ('+s.remaining+' left)',s.time_slot));
 }
 
 async function submitBooking(e) {
@@ -294,11 +327,13 @@ async function submitBooking(e) {
   fd.append('notes', val('bNotes'));
   Array.from(document.getElementById('bPhotos').files || []).slice(0, 4).forEach(f => fd.append('photos', f));
 
+  document.getElementById('sendBooking').disabled=true;
   const res = await api('/api/bookings', fd, 'POST');
   if (res.success) {
     toast(res.message || 'Booking confirmed!', 'success');
     setTimeout(() => { location.href = '/tracking?code=' + encodeURIComponent(res.data?.booking_code || ''); }, 800);
   } else {
+    loadSlots();
     showAlert(res.message || 'Booking failed', 'error');
   }
 }

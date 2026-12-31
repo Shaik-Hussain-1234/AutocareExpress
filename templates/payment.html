@@ -34,6 +34,11 @@
             <input class="form-check-input" type="radio" name="payOpt" value="razorpay">
             <div><strong>Razorpay</strong><div class="small text-muted">UPI, debit/credit cards, net banking · hosted checkout</div></div>
           </label>
+          <div id="directCard" hidden>
+            <label class="ac-card p-3 d-flex gap-3 align-items-center"><input class="form-check-input" type="radio" name="payOpt" value="direct">
+            <span><strong>Scan &amp; pay the business</strong><br>Direct UPI · Merchant confirms receipt manually</span></label>
+            <div id="directResult" class="text-center" aria-live="polite"></div>
+          </div>
           <label class="ac-card p-3 d-flex gap-3 align-items-center" id="offlineOptCard">
             <input class="form-check-input" type="radio" name="payOpt" value="cod">
             <div><strong id="offlineOptTitle">Pay offline</strong><div class="small text-muted">Only when enabled by the operator</div></div>
@@ -102,13 +107,19 @@ async function loadCheckout() {
 
   document.getElementById("demoMethod").hidden=!ctxData.demo_available;
   document.getElementById("offlineOptCard").classList.toggle("d-none",!ctxData.offline_allowed);
-  const available={cashfree:ctxData.cashfree_configured,razorpay:ctxData.razorpay_configured,cod:ctxData.offline_allowed,demo:ctxData.demo_available};
+  document.getElementById('directCard').hidden=!ctxData.direct_available;
+  const available={direct:ctxData.direct_available,cashfree:ctxData.cashfree_configured,razorpay:ctxData.razorpay_configured,cod:ctxData.offline_allowed,demo:ctxData.demo_available};
   document.querySelectorAll('input[name="payOpt"]').forEach(inp=>{inp.disabled=!available[inp.value];inp.checked=false;});
-  const previous=ctxData.active_attempt?.gateway?.split('_')[0];
+  const previous=ctxData.active_attempt?.gateway==='offline'?'cod':ctxData.active_attempt?.gateway?.split('_')[0];
+  if(previous==='direct')for(const input of document.querySelectorAll('input[name="payOpt"]'))input.disabled=input.value!=='direct';
   const preferred=available[previous]?previous:available[ctxData.preferred_gateway]?ctxData.preferred_gateway:available.demo?'demo':Object.keys(available).find(k=>available[k]);
   if(preferred)document.querySelector('input[name="payOpt"][value="'+preferred+'"]').checked=true;
   document.getElementById('rzpNotice').textContent=(ctxData.cashfree_configured || ctxData.razorpay_configured)?'Hosted online checkout · '+(ctxData.payment_mode==="live"?"Live mode":"Test mode — no real money charged")+'. Choose your payment method on the gateway page.':(ctxData.demo_available?'Local test mode: choose UPI, card or net banking demo. No real money or card details are collected. To accept real payments configure Cashfree or Razorpay merchant keys.':'Online payment unavailable: configure Cashfree or Razorpay merchant credentials. Cash on delivery is not enabled by default.');
-  if(ctxData.active_attempt && !ctxData.active_attempt.can_cancel)document.getElementById('rzpNotice').textContent+=' An online provider attempt is pending. Resume it or confirm its status before cancelling.';
+  if(!ctxData.cashfree_configured && !ctxData.razorpay_configured && !ctxData.demo_available)
+    document.getElementById('rzpNotice').textContent=preferred?'Choose an available payment method below.':'No payment methods available. Contact the business.';
+  if(previous==='direct')document.getElementById('cancelCheckoutBtn').textContent='Return to dashboard';
+  if(previous==='direct')document.getElementById('rzpNotice').textContent='UPI request open. If already paid, do not pay again. Ask the shop to verify your payment.';
+  else if(ctxData.active_attempt && !ctxData.active_attempt.can_cancel)document.getElementById('rzpNotice').textContent+=' An online provider attempt is pending. Resume it or confirm its status before cancelling.';
   document.getElementById('checkoutItems').innerHTML = (ctxData.items || []).map(it =>
     `<div class="d-flex justify-content-between py-1 border-bottom"><span>${esc(it.name)} × ${it.quantity}</span><strong>${fmtINR(it.line_total)}</strong></div>`
   ).join('');
@@ -142,7 +153,7 @@ function renderCheckoutTotals(){
 function updatePayButton(){
   const b=document.getElementById("payNowBtn");if(!ctxData)return;
   const method=document.querySelector('input[name="payOpt"]:checked')?.value;
-  b.textContent=String(ctxData.payment_status).toLowerCase()==="paid"?"Already paid":method==="cod"?"Confirm cash arrangement":method==="demo"?"Continue to test checkout":"Continue to secure checkout";
+  b.textContent=String(ctxData.payment_status).toLowerCase()==="paid"?"Already paid":method==="direct"?"Show UPI QR":method==="cod"?"Confirm cash arrangement":method==="demo"?"Continue to test checkout":"Continue to secure checkout";
   document.getElementById("demoChoices").hidden=method!=="demo";
 }
 async function startCheckout() {
@@ -166,6 +177,20 @@ async function startCheckout() {
   const intent = intentRes.data;
   document.getElementById('rewardTier').disabled=true;
 
+  if(method==='direct'){
+    document.querySelectorAll('input[name="payOpt"]').forEach(i=>i.disabled=true);
+    const q=intent.direct;
+    document.getElementById('directResult').innerHTML=`
+      <img width="240" class="img-fluid" alt="UPI payment QR" src="${esc(q.png)}">
+      <h5>${fmtINR(intent.amount)} · ${esc(q.payee)}</h5>
+      <p>${esc(q.vpa)} · ${esc(intent.payment_ref)}</p>
+      <a class="btn btn-primary" href="${esc(q.uri)}">Open UPI app</a>
+      <p class="small mt-2">Check the recipient and amount in your bank app before paying. Pay only once. Share the reference with the business. Only the business can confirm receipt or close this request.</p>
+      <button class="btn btn-outline-secondary" onclick="location.reload()">Refresh payment status</button>`;
+    document.getElementById('cancelCheckoutBtn').textContent='Return to dashboard';
+    document.getElementById('cancelCheckoutBtn').onclick=()=>location.href='/dashboard';
+    return;
+  }
   if (method === 'demo') {
     pendingDemoId=intent.payment_id;
     document.getElementById('demoConfirmText').textContent=val('demoChannel')+' simulation · '+fmtINR(intent.amount)+'. Confirm to create a test invoice, or cancel with no charge.';
@@ -213,7 +238,7 @@ async function startCheckout() {
 
 async function cancelCheckout(){
   if(!ctxData || checkoutBusy)return;
-  if(String(ctxData.payment_status).toLowerCase()==='paid'){location.href='/dashboard';return;}
+  if(ctxData.active_attempt?.gateway==='direct'||String(ctxData.payment_status).toLowerCase()==='paid'){location.href='/dashboard';return;}
   if(!confirm('Cancel this payment attempt? Your booking or order remains unpaid and can be paid later.'))return;
   checkoutBusy=true;
   const r=await api('/api/payments/cancel-attempt',{entity_type:ENTITY_TYPE,entity_id:ENTITY_ID},'POST');

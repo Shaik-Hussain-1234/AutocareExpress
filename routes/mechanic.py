@@ -54,7 +54,7 @@ def api_mechanic_dashboard():
     records=[]
     for b in bookings:
         jc=b.job_card
-        records.append({**_serialize_booking(b),"pending_cash_id":cash.get(("booking",b.id)),"customer_name":b.customer.name if b.customer else "Customer","customer_phone":b.customer.phone if b.customer else "",
+        records.append({**_serialize_booking(b),"pickup_address":b.pickup_address,"pending_cash_id":cash.get(("booking",b.id)),"customer_name":b.customer.name if b.customer else "Customer","customer_phone":b.customer.phone if b.customer else "",
             "odometer_at_booking":b.odometer,"estimated_price":float(b.estimated_amount or 0),
             "job_card": {"job_card_number":jc.job_card_number,"odometer_reading":jc.odometer_reading,"initial_condition":jc.initial_condition,"identified_issues":jc.identified_issues,"mechanic_notes":jc.mechanic_notes,
                 "photos":[{"image_path":p.image_path,"stage":p.stage_type} for p in RepairPhotograph.query.filter_by(booking_id=b.id).all()]} if jc else None})

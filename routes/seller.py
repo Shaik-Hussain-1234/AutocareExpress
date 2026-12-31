@@ -1,3 +1,4 @@
+import json
 from decimal import Decimal
 from datetime import datetime, timezone, timedelta
 from flask import Blueprint, jsonify, request, session
@@ -27,7 +28,9 @@ def api_seller_dashboard():
     records=[]
     for o in orders:
         sh=Shipment.query.filter_by(order_id=o.id,seller_id=uid).first()
-        records.append({"id":o.id,"pending_cash_id":cash.get(o.id),"order_number":o.order_number,"order_status":o.order_status,"payment_status":o.payment_status,"total_amount":float(o.total_amount),
+        addr=json.loads(o.shipping_address_json or "{}")
+        destination=", ".join(str(addr.get(k) or "") for k in ("line1","city","pincode")) if o.order_status!="cancelled" and (o.payment_status in ("paid","cod_pending")) else ""
+        records.append({"destination":destination,"id":o.id,"pending_cash_id":cash.get(o.id),"order_number":o.order_number,"order_status":o.order_status,"payment_status":o.payment_status,"total_amount":float(o.total_amount),
           "items":[{"product_name":i.product_name,"quantity":i.quantity,"line_total":float(i.line_total)} for i in o.items if i.seller_id==uid],
           "shipment":{k:getattr(sh,k,None) for k in ("current_stage","source","courier_partner","tracking_number","last_location")} if sh else {}})
     reviews=Review.query.filter(Review.target_type=="product",Review.target_id.in_([p.id for p in products])).all() if products else []

@@ -35,6 +35,8 @@
 
         <hr>
         <h6 class="fw-bold mb-2">Delivery Details</h6>
+        <button type="button" class="btn btn-outline-primary btn-sm mb-2" onclick="fillDeliveryArea()">Use GPS for city and pincode</button>
+        <a class="btn btn-link btn-sm mb-2" target="_blank" rel="noopener" href="https://www.google.com/maps/" onclick="this.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent([val('shipLine1'),val('shipCity'),val('shipPin')].filter(Boolean).join(', '))">Check on Google Maps</a>
         <div class="mb-2"><input class="form-control form-control-sm" id="shipName" placeholder="Recipient Name" required></div>
         <div class="mb-2"><input class="form-control form-control-sm" id="shipPhone" placeholder="Mobile Number" required></div>
         <div class="mb-2"><input class="form-control form-control-sm" id="shipLine1" placeholder="Street / Flat / Landmark" required></div>
@@ -45,7 +47,7 @@
 
         <label class="form-label small fw-semibold">Payment Method</label>
         <select class="form-select form-select-sm mb-3" id="payMethod">
-          <option value="online">Secure online checkout (UPI / Card / Net Banking)</option>
+          <option value="online">Online payment (UPI QR or hosted checkout where available)</option>
           {% if config.ALLOW_OFFLINE_PAYMENTS %}<option value="cod">Cash on Delivery (COD)</option>{% endif %}
         </select>
 
@@ -58,6 +60,17 @@
 
 {% block scripts %}
 <script>
+function fillDeliveryArea(){
+  const fail=()=>toast('Enter your city and pincode manually.','info');
+  if(!navigator.geolocation)return fail();
+  navigator.geolocation.getCurrentPosition(async p=>{
+    const r=await fetchJSON('/api/geocode/reverse?'+new URLSearchParams({lat:p.coords.latitude,lng:p.coords.longitude}));
+    if(!r.data?.city && !r.data?.pincode)return fail();
+    if(r.data.city)document.getElementById('shipCity').value=r.data.city;
+    if(r.data.pincode)document.getElementById('shipPin').value=r.data.pincode;
+    toast('Check the address and include your house number before ordering.','info');
+  },fail,{timeout:10000});
+}
 async function loadCart() {
   const coupon = val('couponCode');
   const [cRes, meRes] = await Promise.all([fetchJSON('/api/cart' + (coupon ? `?coupon=${encodeURIComponent(coupon)}` : '')), fetchJSON('/api/me')]);

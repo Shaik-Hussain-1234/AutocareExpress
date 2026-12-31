@@ -332,3 +332,8 @@ function externalBusinessCard(g, quoteIndex = null) {
     ${quoteIndex !== null ? `<button type="button" class="btn btn-sm btn-outline-success" data-quote-index="${quoteIndex}">Add received price</button>` : ''}
     </div>${attrs ? `<div class="small text-muted mt-2">${attrs}</div>` : ''}</article>`;
 }
+
+function mapDirections(address){
+  if(!address)return '';
+  return '<a class="btn btn-sm btn-outline-primary my-2" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(address)+'">Google Maps directions</a>';
+}

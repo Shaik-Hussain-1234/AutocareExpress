@@ -8,6 +8,7 @@
       <div id="mechGarageTitle" class="fw-bold">Loading...</div>
       <span id="mechVerifBadge" class="badge bg-secondary mt-1">Checking...</span>
     </div>
+    <a href="/business/payments" class="dash-nav-btn d-block text-decoration-none">Payments &amp; Google Maps</a>
     <button class="dash-nav-btn active" onclick="showMechTab('overview', this)"><i class="fas fa-chart-pie"></i> Overview &amp; Analytics</button>
     <button class="dash-nav-btn" onclick="showMechTab('bookings', this)"><i class="fas fa-clipboard-list"></i> Bookings &amp; Job Cards</button>
     <button class="dash-nav-btn" onclick="showMechTab('towing', this)"><i class="fas fa-truck-pickup"></i> Towing Requests</button>
@@ -129,6 +130,7 @@ function renderBookings() {
             <button class="btn btn-sm btn-success" onclick="acceptBooking(${b.id})"><i class="fas fa-check me-1"></i>Accept</button>
             <button class="btn btn-sm btn-outline-danger" onclick="rejectBooking(${b.id})">Reject</button>` : ''}
           <button class="btn btn-sm btn-primary" onclick="openJobCardModal(${b.id})"><i class="fas fa-clipboard-check me-1"></i>Job Card / Inspect / Quote</button>
+          ${mapDirections(b.pickup_address)}
           ${b.pending_cash_id && ["Final billing","Ready for pickup or delivery","Vehicle delivered","Service completed"].includes(b.status) ? `<button class="btn btn-sm btn-success" onclick="recordMechCash(${b.pending_cash_id})">Confirm cash received</button>` : ""}
           <a href="/api/bookings/${b.id}/invoice" target="_blank" class="btn btn-sm btn-outline-dark"><i class="fas fa-file-pdf"></i></a>
         </div>
@@ -322,6 +324,7 @@ function renderTowing() {
           ${t.current_status === 'Awaiting acceptance' ? `
             <button class="btn btn-sm btn-success" onclick="acceptTowing(${t.id})">Accept &amp; Assign Operator</button>
             <button class="btn btn-sm btn-outline-danger" onclick="rejectTowing(${t.id})">Reject</button>` : ''}
+          ${mapDirections(t.pickup_address)}
           ${t.pending_cash_id && ["Vehicle delivered to garage","Towing completed"].includes(t.current_status) ? `<button class="btn btn-sm btn-success" onclick="recordMechCash(${t.pending_cash_id})">Confirm cash received</button>` : ""}
           <button class="btn btn-sm btn-outline-info" onclick="shareTowLocation(${t.id})"><i class="fas fa-location-arrow me-1"></i>Share Operator GPS</button>
         </div>

@@ -76,9 +76,17 @@
             </select>
           </div>
           <input type="hidden" id="bGarageId" required>
+          <div class="d-flex flex-wrap gap-2 mb-2">
+            <button type="button" class="btn btn-primary" id="workGps">Use my GPS</button>
+            <input id="workArea" class="form-control flex-fill" style="width:12rem" placeholder="Area, city, pincode or coordinates" aria-label="Workshop search area">
+            <button type="button" id="workSearch" class="btn btn-outline-primary">Find workshops</button>
+          </div>
+          <div class="small mb-2" id="workStatus" role="status"></div>
+          <p class="small text-muted">Select one workshop below. AutoCare partners accept online requests. Call other workshops to agree a time.</p>
+          <div id="chosenWork" aria-live="polite"></div>
           <div class="row g-3">
             <div class="col-md-7">
-              <div id="bkGaragesList" class="d-grid gap-2" style="max-height:300px;overflow-y:auto"></div>
+              <div id="bkGaragesList" class="d-grid gap-2" style="max-height:520px;overflow-y:auto"></div>
             </div>
             <div class="col-md-5">
               <div id="bkMap" class="rounded border" style="height:300px;z-index:1"></div>
@@ -91,7 +99,8 @@
           <h5 class="fw-bold mb-3">Step 5 &amp; 6 — Date, Time Slot &amp; Service Mode</h5>
           <div class="row g-3">
             <div class="col-md-4"><label class="form-label small fw-semibold">Preferred Date *</label><input type="date" class="form-control" id="bDate" required onchange="loadSlots()"></div>
-            <div class="col-md-4"><label class="form-label small fw-semibold">Time Slot *</label><select class="form-select" id="bSlot" required><option value="">Choose a workshop in Step 4</option></select></div>
+            <div class="col-md-4"><label class="form-label small fw-semibold"><span id="slotTitle">Time Slot *</span></label><input type="time" id="callTime" class="form-control" hidden aria-label="Preferred time to discuss with workshop">
+            <select class="form-select" id="bSlot" required><option value="">Choose a workshop in Step 4</option></select></div>
             <div class="col-md-4"><label class="form-label small fw-semibold">Service Mode</label><select class="form-select" id="bMode" onchange="togglePickupAddr()"><option value="garage_visit">Garage Visit</option><option value="pickup_drop">Pickup &amp; Drop</option></select></div>
             <div class="col-12" id="pickupAddrWrap" style="display:none"><label class="form-label small fw-semibold">Pickup &amp; Drop Address *</label><input class="form-control" id="bPickupAddr" placeholder="House/Flat, Street, Landmark, City"></div>
             <div class="col-md-8"><label class="form-label small fw-semibold">Issue Description / Notes</label><input class="form-control" id="bNotes" placeholder="Describe noises, warning lights, or requests..."></div>
@@ -220,9 +229,76 @@ function updateEstimate() {
   document.getElementById('bEstTotal').textContent = fmtINR(total);
 }
 
+
+const byId=id=>document.getElementById(id);
+function workPoint(text){
+  const m=String(text||'').trim().match(/^(?:coordinates\s*)?\(?\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)?$/i);
+  if(m && Math.abs(+m[1])<=90 && Math.abs(+m[2])<=180)
+    return {lat:+m[1],lng:+m[2],label:text,source:'coordinates'};
+}
+let locateRun=0;
+byId('workGps').onclick=()=>{
+  const run=++locateRun;
+  const fail=()=>{if(run===locateRun)byId('workStatus').textContent='GPS unavailable. Enter your area and city or pincode above.';};
+  if(!navigator.geolocation)return fail();
+  byId('workStatus').textContent='Waiting for GPS permission…';
+  navigator.geolocation.getCurrentPosition(({coords:c})=>{
+    if(run!==locateRun)return;
+    byId('workArea').value='';
+    setServiceLocation({lat:c.latitude,lng:c.longitude,label:'Coordinates ('+c.latitude.toFixed(5)+', '+c.longitude.toFixed(5)+')',source:'gps'});
+  },fail,{timeout:12000,enableHighAccuracy:true});
+};
+byId('workArea').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();byId('workSearch').click();}};
+byId('workSearch').onclick=async()=>{
+  const address=val('workArea'), run=++locateRun;
+  if(!address)return loadNearbyWorkshops();
+  const point=workPoint(address);
+  if(point)return setServiceLocation(point);
+  byId('workStatus').textContent='Looking up area…';
+  const r=await api('/api/geocode/address',{address});
+  if(run!==locateRun)return;
+  setServiceLocation(r.success?r.data:{label:address,source:'unresolved',lat:null,lng:null});
+};
+function phoneLink(g){
+  const tel=String(g.phone||'').replace(/[^+0-9]/g,'');
+  return !g.is_demo && /^\+?\d{8,15}$/.test(tel)?'<a class="btn btn-sm btn-primary" href="tel:'+tel+'">Call '+esc(g.phone)+'</a>':'<span class="small">Phone unavailable · check Maps</span>';
+}
+function workshopEntry(g,i,partner){
+  const attr=partner?'data-garage-id="'+Number(g.id)+'"':'data-contact="'+i+'"';
+  const info=partner?'<strong>'+esc(g.name)+'</strong><div class="small">'+esc(g.address)+' · '+Number(g.distance_km).toFixed(1)+' km straight-line'+(g.is_demo?' · Demo':'')+'</div><div class="d-flex gap-2 flex-wrap my-2">'+phoneLink(g)+mapDirections(g.lat+','+g.lng)+'</div>':externalBusinessCard(g);
+  return '<div class="border rounded p-2 workRow">'+info+'<button type="button" class="btn btn-outline-primary w-100" aria-pressed="false" '+attr+'>'+(partner?'Select & view slots':'Select & call to book')+'</button></div>';
+}
+function showChoice(g,button,partner){
+  document.querySelectorAll('.workRow button[aria-pressed]').forEach(b=>{
+    const on=b===button;
+    b.setAttribute('aria-pressed',String(on));
+    b.classList.toggle('btn-primary',on);
+    b.classList.toggle('btn-outline-primary',!on);
+    b.closest('.workRow').classList.toggle('border-primary',on);
+    b.textContent=on?'✓ Selected':b.hasAttribute('data-garage-id')?'Select & view slots':'Select & call to book';
+  });
+  byId('bSlot').hidden=!partner;
+  byId('bSlot').disabled=!partner;
+  byId('callTime').hidden=partner;
+  byId('slotTitle').textContent=partner?'Time Slot *':'Preferred time · confirm by phone';
+  byId('chosenWork').innerHTML='<div class="alert alert-success"><strong>✓ '+esc(g.name)+'</strong> '+phoneLink(g)+'<div class="small mt-1">'+(partner?'Choose an available time below in Step 5.':'Choose a preferred date and time below, then call the workshop. No online reservation is sent.')+'</div></div>';
+}
 async function loadNearbyWorkshops() {
   document.getElementById('sendBooking').disabled=true;
-  const token=++bkRequest, loc=getSavedLocation(), box=document.getElementById('bkGaragesList');
+  const token=++bkRequest, box=byId('bkGaragesList');
+  const loc=getSavedLocation();
+  if(loc && (loc.lat==null || loc.lng==null)){
+    const recovered=workPoint(loc.label);
+    if(recovered)return setServiceLocation(recovered);
+  }
+  byId('workStatus').textContent=loc?.label?'Search area · '+loc.label:'Use GPS or enter a search area above.';
+  byId('chosenWork').replaceChildren();
+  byId('bSlot').disabled=false;
+  byId('bSlot').hidden=false;
+  byId('callTime').hidden=true;
+  byId('callTime').value='';
+  byId('slotTitle').textContent='Time Slot *';
+  byId('sendBooking').textContent='Request Service Booking';
   const prior=Number(val('bGarageId')); bookableGarages=[];
   document.getElementById('bGarageId').value='';
   document.getElementById('bSlot').innerHTML='<option value="">Choose a workshop in Step 4</option>';
@@ -231,23 +307,20 @@ async function loadNearbyWorkshops() {
   document.getElementById('bkLocDisplay').textContent=loc?.label ? 'Service location: '+loc.label : 'Select a service location to find nearby workshops.';
   const mapsLink='<a class="btn btn-sm btn-outline-primary" target="_blank" rel="noopener noreferrer" href="'+esc(googleSearchLink(loc,'repair'))+'">Search all nearby workshops on Google Maps</a>';
   if(!loc || loc.lat==null || loc.lng==null){
-    box.innerHTML='<p class="small text-muted">Confirm an address or GPS location first. If address lookup fails, use the map search for the typed area.</p>'+mapsLink;return;
+    box.innerHTML='<p class="small text-muted">Location not confirmed. Use GPS or search by area and city above to see the list here.</p>'+mapsLink;return;
   }
   box.innerHTML='<p class="small text-muted">Searching registered and external workshops…</p>';
   bkMap?.setView([loc.lat,loc.lng],12);
   const radius=val('bRadius') || '10', params=new URLSearchParams({lat:loc.lat,lng:loc.lng,max_distance:radius,available:'true'});
-  const external=fetchJSON('/api/nearby-businesses?'+new URLSearchParams({lat:loc.lat,lng:loc.lng,radius,kind:'repair'}));
+  const externalUrl='/api/nearby-businesses?'+new URLSearchParams({lat:loc.lat,lng:loc.lng,radius,kind:'repair'});
   const regRes=await fetchJSON('/api/garages?'+params);
   if(token!==bkRequest)return;
   const reg=regRes.data || [];bookableGarages=reg;
   let html='<h6 class="fw-semibold">Bookable AutoCare partners ('+reg.length+')</h6>';
-  html+=reg.map(g=>{
-    if(bkMap && g.lat!=null && g.lng!=null)L.marker([g.lat,g.lng]).bindPopup(esc(g.name)).addTo(bkLayer);
-    return `<div class="p-3 border rounded"><strong>${esc(g.name)}</strong> ${g.is_demo?'<span class="badge bg-secondary">Demo</span>':''}
-    <div class="small text-muted">${esc(g.address)} · ${g.distance_km} km · ${g.review_count?Number(g.rating_avg).toFixed(1)+' ★':'Rating unavailable'}</div>
-    ${g.phone && !g.is_demo?`<div class="small">Phone: ${esc(g.phone)}</div>`:''}
-    <button type="button" class="btn btn-sm btn-outline-primary mt-2" data-garage-id="${Number(g.id)}">Select workshop</button></div>`;
-  }).join('') || '<p class="small text-muted">No registered partner within this radius. External workshops can be contacted directly.</p>';
+  html+=reg.map((g,i)=>{
+    if(bkMap && g.lat!=null && g.lng!=null)L.marker([g.lat,g.lng]).bindPopup(esc(g.name)).addTo(bkLayer).on('click',()=>selectGarage(g.id));
+    return workshopEntry(g,i,true);
+  }).join('') || '<p class="small">'+esc(regRes.success?'No online partners in this radius. Check the call options below.':regRes.message)+'</p>';
   box.innerHTML=html+'<div id="otherGarages">Searching external workshops…</div>'+mapsLink;
   box.querySelectorAll('[data-garage-id]').forEach(btn=>btn.onclick=()=>selectGarage(Number(btn.dataset.garageId)));
   const slot=document.getElementById('bSlot');
@@ -261,18 +334,25 @@ async function loadNearbyWorkshops() {
       box.prepend(expand);
     }
   }
-  const extRes=await external;
+  const extRes=await fetchJSON(externalUrl);
   if(token!==bkRequest)return;
   const ext=extRes.data||[];
   document.getElementById('otherGarages').innerHTML='<h6 class="mt-3">Direct enquiries · '+ext.length+'</h6><small>'+esc(extRes.source||extRes.message||'')+'</small>'+
-    ext.map((g,i)=>externalBusinessCard(g)+'<button type="button" class="btn btn-outline-primary btn-sm mb-3" data-contact="'+i+'">Select for direct enquiry</button>').join('');
+    (ext.map((g,i)=>workshopEntry(g,i,false)).join('') || '<p>No nearby listings returned. Try a wider radius or another location.</p>');
   box.querySelectorAll('[data-contact]').forEach(btn=>btn.onclick=()=>{
     document.getElementById('sendBooking').disabled=true;
     const g=ext[Number(btn.dataset.contact)];
+    showChoice(g,btn,false);
+    byId('sendBooking').textContent='Phone confirmation required';
     document.getElementById('bGarageId').value='';
     document.querySelectorAll('[data-garage-id]').forEach(b=>b.classList.remove('btn-primary'));
     document.getElementById('bSelectedGarageLabel').textContent=g.name+' · Contact this workshop directly to confirm availability.';
     slot.replaceChildren(new Option('Direct enquiry only · no online calendar',''));
+    const summary=document.createElement('p');
+    const updatePreference=()=>{summary.textContent='Preferred visit · '+val('bDate')+' '+val('callTime')+' IST · Not reserved';};
+    byId('callTime').oninput=byId('bDate').oninput=updatePreference;
+    updatePreference();
+    byId('bSelectedGarageLabel').append(summary);
     const phone=String(g.phone||'').replace(/[^+0-9]/g,'');
     const link=document.createElement('a');
     link.className='btn btn-primary w-100 mt-2';
@@ -286,7 +366,8 @@ function selectGarage(gid) {
   const g=bookableGarages.find(x=>x.id===gid);if(!g)return;
   document.getElementById('bGarageId').value=gid;
   document.getElementById('bSelectedGarageLabel').textContent='Selected Workshop: '+g.name;
-  document.querySelectorAll('[data-garage-id]').forEach(btn=>{btn.classList.toggle('btn-primary',Number(btn.dataset.garageId)===gid);btn.classList.toggle('btn-outline-primary',Number(btn.dataset.garageId)!==gid);});
+  showChoice(g,document.querySelector('[data-garage-id="'+gid+'"]'),true);
+  byId('sendBooking').textContent='Request Service Booking';
   loadSlots();
 }
 
@@ -338,7 +419,9 @@ async function submitBooking(e) {
   }
 }
 
-window.addEventListener('ac:location-changed', loadNearbyWorkshops);
+window.addEventListener('ac:location-changed',()=>{++locateRun;loadNearbyWorkshops();});
+window.addEventListener('pageshow',e=>{if(e.persisted)loadNearbyWorkshops();});
+window.addEventListener('storage',e=>{if(e.key==='ac_service_location'){updateLocationPill();loadNearbyWorkshops();}});
 initBooking();
 </script>
 {% endblock %}

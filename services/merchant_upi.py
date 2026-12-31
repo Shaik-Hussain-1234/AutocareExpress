@@ -4,7 +4,7 @@ from urllib.parse import urlencode, quote
 import qrcode
 from flask import current_app
 from extensions import db
-from models import MerchantUPI, Order, ServiceBooking, TowingRequest, SellerProfile, Garage
+from models import DirectUPIConsent, MerchantUPI, Order, ServiceBooking, TowingRequest, SellerProfile, Garage
 
 TARGETS = {"order": Order, "booking": ServiceBooking, "towing": TowingRequest}
 
@@ -25,7 +25,10 @@ def recipient(kind, obj):
 
 def profile_for(kind, obj):
     uid = recipient(kind, obj)
-    if uid and uid != obj.user_id and current_app.config["PAYMENT_MODE"]=="live":
+    if not uid or uid == obj.user_id or not current_app.config.get("DIRECT_UPI_ENABLED"):
+        return None
+    shop = business(uid, "seller" if kind=="order" else "mechanic")
+    if shop and not shop.is_demo and db.session.get(DirectUPIConsent,uid):
         return db.session.get(MerchantUPI, uid)
 
 

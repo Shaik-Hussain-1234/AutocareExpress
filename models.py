@@ -1078,3 +1078,9 @@ class MerchantUPI(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     vpa = db.Column(db.String(80), nullable=False)
     payee = db.Column(db.String(70), nullable=False)
+
+
+class DirectUPIConsent(db.Model):
+    __tablename__ = "direct_upi_consent"
+    user_id = db.Column(db.Integer, db.ForeignKey("merchant_upi.user_id", ondelete="CASCADE"), primary_key=True)
+    activated_at = db.Column(db.DateTime, default=utcnow, nullable=False)

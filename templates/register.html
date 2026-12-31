@@ -71,6 +71,7 @@
           </div>
         </div>
         <div id="regStep2" style="display:none">
+          {% if config.get('DIRECT_UPI_ENABLED') %}<p class="small mt-3">Direct UPI QR is available. After registration, open Payments &amp; Google Maps to activate your account.</p>{% endif %}
           <p class="small mt-3">Business location · Use GPS at your shop or enter its coordinates to appear in nearby searches.</p>
           <div class="d-flex gap-2 mb-2">
             <input class="form-control" type="number" step="any" min="-90" max="90" id="bizLat" aria-label="Latitude" placeholder="Latitude">

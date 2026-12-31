@@ -77,6 +77,7 @@ class TestingConfig(BaseConfig):
 
 
 class ProductionConfig(BaseConfig):
+    DIRECT_UPI_ENABLED = os.getenv("DIRECT_UPI_ENABLED","true").lower()=="true"
     DEBUG = False
     SESSION_COOKIE_SECURE = os.getenv("SESSION_COOKIE_SECURE", "true").lower() == "true"
     _db_url = os.getenv("DATABASE_URL") or f"sqlite:///{os.path.join(BASE_DIR, 'autocare.db')}"

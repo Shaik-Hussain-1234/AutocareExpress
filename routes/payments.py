@@ -1,6 +1,6 @@
 from auth_utils import role_required, verify_password
 from extensions import limiter
-from models import MerchantUPI
+from models import DirectUPIConsent, MerchantUPI
 from services.location_discovery import valid_coords
 from services.merchant_upi import TARGETS, business, profile_for, qr, recipient
 from sqlalchemy.exc import IntegrityError
@@ -282,6 +282,7 @@ def business_profile():
     shop=business(uid,role)
     if not shop:
         return jsonify(success=False,message="Business profile unavailable"),404
+    enabled=bool(current_app.config.get("DIRECT_UPI_ENABLED") and not shop.is_demo)
     if request.method=="POST":
         data=request.get_json() or {}
         if not verify_password(data.get("password",""),db.session.get(User,uid).password_hash):
@@ -294,7 +295,11 @@ def business_profile():
             profile=MerchantUPI.query.filter_by(user_id=uid).with_for_update().first()
             if Payment.query.filter_by(merchant_user_id=uid,gateway="direct",status="created").first():
                 return jsonify(success=False,message="Resolve pending UPI requests before changing your payment account."),409
+            consent=db.session.get(DirectUPIConsent,uid)
             if data["action"]=="remove":
+                if consent:
+                    db.session.delete(consent)
+                    db.session.flush()
                 if profile:db.session.delete(profile)
             else:
                 vpa=str(data.get("vpa","")).strip().lower()
@@ -303,18 +308,25 @@ def business_profile():
                     return jsonify(success=False,message="Check your UPI ID and payee name"),400
                 profile=profile or MerchantUPI(user_id=uid)
                 profile.vpa,profile.payee=vpa,name
+                if enabled and data.get("activate") is not True:
+                    return jsonify(success=False,message="Confirm real UPI payments before saving."),400
                 db.session.add(profile)
+                db.session.flush()
+                if enabled and not consent:
+                    db.session.add(DirectUPIConsent(user_id=uid))
+                elif not enabled and consent:
+                    db.session.delete(consent)
         else:
             return jsonify(success=False,message="Unknown setting"),400
         db.session.commit()
         return jsonify(success=True,message="Settings saved")
     profile=db.session.get(MerchantUPI,uid)
-    live=current_app.config["PAYMENT_MODE"]=="live"
+    live=enabled and db.session.get(DirectUPIConsent,uid) is not None
     pending=[]
     for p in Payment.query.filter_by(merchant_user_id=uid,gateway="direct",status="created").all():
         ctx=get_checkout_context(p.user_id,p.entity_type,p.entity_id)
         pending.append(dict(id=p.id,ref=p.payment_ref,kind=p.entity_type,code=ctx["reference_code"],amount=str(p.amount)))
-    return jsonify(success=True,data=dict(lat=shop.lat,lng=shop.lng,live=live,pending=pending,
+    return jsonify(success=True,data=dict(lat=shop.lat,lng=shop.lng,live=live,direct_enabled=enabled,pending=pending,
         address=", ".join(filter(None,[shop.store_address if role=="seller" else shop.address,shop.city,shop.pincode])),
         payee=profile.payee if profile else "",vpa=profile.vpa if profile else "",
         image=qr(profile)["png"] if profile and live else None))

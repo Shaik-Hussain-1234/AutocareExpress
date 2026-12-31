@@ -42,13 +42,22 @@ def test_merchant_payments_and_location(monkeypatch):
         db.session.commit()
         intent="/api/payments/create-intent"
         assert customer.post(intent,json=dict(entity_type="order",entity_id=order.id,method="direct")).status_code==400
-        app.config["PAYMENT_MODE"]="live"
+        app.config["DIRECT_UPI_ENABLED"]=True
+        for role in ("mechanic","seller"):
+            c=clients[role]
+            assert not c.get(url).json["data"]["image"]
+            data=dict(action="save",payee="Fixture",vpa=role+"@example",password=password)
+            assert c.post(url,json=data).status_code==400
+            assert c.post(url,json=dict(data,activate=True)).status_code==200
+            assert c.get(url).json["data"]["image"].startswith("data:image/png;base64,")
+        assert app.config["PAYMENT_MODE"]=="test"
         for n,(kind,obj,owner,other) in enumerate([("booking",booking,"mechanic","seller"),("order",order,"seller","mechanic")]):
             payload=dict(entity_type=kind,entity_id=obj.id,method="direct")
             assert customer.get("/api/payments/context",query_string=payload).json["data"]["direct_available"]
             r=customer.post(intent,json=payload)
             assert r.status_code==200,r.json
             result=r.json["data"]
+            assert not result["is_test_mode"]
             code=result["direct"]
             img=cv2.imdecode(np.frombuffer(base64.b64decode(code["png"].split(",")[1]),dtype=np.uint8),0)
             uri=cv2.QRCodeDetector().detectAndDecode(img)[0]

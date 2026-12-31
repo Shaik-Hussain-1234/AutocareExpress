@@ -14,7 +14,8 @@
         <label class="form-label w-100">Business UPI ID<input class="form-control" id="vpa" maxlength="80" placeholder="yourshop@bank" required></label>
         <label class="form-label w-100">AutoCare password<input class="form-control" id="accountPw" type="password" autocomplete="current-password" required></label>
         <p class="small text-muted">Never enter a UPI PIN, OTP or bank password here.</p>
-        <button class="btn btn-primary">Save account</button>
+        <label class="mb-3" id="consentRow" hidden><input id="activate" type="checkbox"> I checked the payee name and UPI ID in my banking app. Enable real customer payments to this account.</label>
+        <button id="saveUpi" class="btn btn-primary" disabled>Save account</button>
         <button type="button" class="btn btn-outline-danger" id="removeVpa">Remove</button>
         <div id="counter" class="text-center mt-3" hidden>
           <img width="220" class="img-fluid" id="counterQr" alt="Counter UPI payment code">
@@ -73,7 +74,7 @@ field('gps').onclick=()=>{
 };
 async function saveBusiness(action){
   const pw=field(action==='location'?'locationPw':'accountPw');
-  const r=await api('/api/business/settings',{action,password:pw.value,vpa:val('vpa'),payee:val('payeeName'),lat:val('shopLat'),lng:val('shopLng')});
+  const r=await api('/api/business/settings',{action,activate:field("activate").checked,password:pw.value,vpa:val('vpa'),payee:val('payeeName'),lat:val('shopLat'),lng:val('shopLng')});
   pw.value='';
   if(r.success)location.reload();else notice(r.message);
 }
@@ -84,7 +85,11 @@ async function settings(){
   const r=await fetchJSON('/api/business/settings');
   if(!r.success)return notice(r.message);
   const d=r.data;
-  field('businessNotice').textContent=d.live?'Live payments · Confirm your bank details before sharing a QR.':'Test mode · You can save your UPI ID. Payment QR codes are disabled until live mode.';
+  field('businessNotice').textContent=d.live?'Direct UPI active · Real money goes to your saved account. Check your bank before confirming receipts.':d.direct_enabled?'Direct UPI available · Confirm the details below to generate a real payment QR.':'Direct UPI is disabled for this environment or demo business.';
+  field('consentRow').hidden=!d.direct_enabled;
+  field('activate').required=d.direct_enabled;
+  field('saveUpi').textContent=d.direct_enabled?'Save & enable UPI QR':'Save account';
+  field('saveUpi').disabled=false;
   field('searchAddress').value=d.address;
   pin(d.lat,d.lng);
   field('payeeName').value=d.payee;field('vpa').value=d.vpa;

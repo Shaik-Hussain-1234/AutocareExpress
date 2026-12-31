@@ -15,6 +15,9 @@ def get_checkout_context(user_id: int, entity_type: str, entity_id: int) -> dict
     key_secret = current_app.config.get("RAZORPAY_KEY_SECRET") or ""
     rzp_configured = bool(key_id and key_secret and key_id.startswith("rzp_test_" if current_app.config.get("PAYMENT_MODE")=="test" else "rzp_live_"))
     cf_configured=cashfree_service.configured()
+    # Do not fulfil real purchases with a hosted sandbox transaction.
+    if current_app.config.get("DIRECT_UPI_ENABLED") and current_app.config.get("PAYMENT_MODE")!="live":
+        rzp_configured = cf_configured = False
     demo_available = bool(current_app.config.get("LOCAL_DEMO_MODE") or current_app.config.get("TESTING"))
 
     if entity_type == "order":
